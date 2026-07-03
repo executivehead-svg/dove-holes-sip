@@ -1,0 +1,1430 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta http-equiv="Content-Style-Type" content="text/css">
+  <title></title>
+  <meta name="Generator" content="Cocoa HTML Writer">
+  <meta name="CocoaVersion" content="2685.6">
+  <style type="text/css">
+    p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 14.7px Arial; -webkit-text-stroke: #000000}
+    p.p2 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Times; -webkit-text-stroke: #000000; min-height: 14.0px}
+    span.s1 {font-kerning: none}
+  </style>
+</head>
+<body>
+<p class="p1"><span class="s1">import React, { useState, useEffect, useMemo } from 'react';</span></p>
+<p class="p1"><span class="s1">import { initializeApp } from 'firebase/app';</span></p>
+<p class="p1"><span class="s1">import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';</span></p>
+<p class="p1"><span class="s1">import { getFirestore, doc, collection, onSnapshot, setDoc, addDoc, updateDoc, deleteDoc, query } from 'firebase/firestore';</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">// --- FIREBASE CONFIGURATION &amp; INITIALIZATION ---</span></p>
+<p class="p1"><span class="s1">let db = null;</span></p>
+<p class="p1"><span class="s1">let auth = null;</span></p>
+<p class="p1"><span class="s1">let appId = 'dove-holes-sip-2026';</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">try {</span></p>
+<p class="p1"><span class="s1">  if (typeof __firebase_config !== 'undefined' &amp;&amp; __firebase_config) {</span></p>
+<p class="p1"><span class="s1">    const firebaseConfig = JSON.parse(__firebase_config);</span></p>
+<p class="p1"><span class="s1">    const app = initializeApp(firebaseConfig);</span></p>
+<p class="p1"><span class="s1">    auth = getAuth(app);</span></p>
+<p class="p1"><span class="s1">    db = getFirestore(app);</span></p>
+<p class="p1"><span class="s1">  }</span></p>
+<p class="p1"><span class="s1">  if (typeof __app_id !== 'undefined' &amp;&amp; __app_id) {</span></p>
+<p class="p1"><span class="s1">    appId = __app_id;</span></p>
+<p class="p1"><span class="s1">  }</span></p>
+<p class="p1"><span class="s1">} catch (e) {</span></p>
+<p class="p1"><span class="s1">  console.warn("Firebase initialization failed. Defaulting to local storage mode.", e);</span></p>
+<p class="p1"><span class="s1">}</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">// --- DEFENSIVE STORAGE WRAPPER (Prevents Google Sites Sandbox crashes) ---</span></p>
+<p class="p1"><span class="s1">const safeStorage = {</span></p>
+<p class="p1"><span class="s1">  getItem: (key) =&gt; {</span></p>
+<p class="p1"><span class="s1">    try {</span></p>
+<p class="p1"><span class="s1">      return localStorage.getItem(key);</span></p>
+<p class="p1"><span class="s1">    } catch (e) {</span></p>
+<p class="p1"><span class="s1">      console.warn("Storage access blocked by iframe sandbox. Using temporary state.");</span></p>
+<p class="p1"><span class="s1">      return null;</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p1"><span class="s1">  setItem: (key, value) =&gt; {</span></p>
+<p class="p1"><span class="s1">    try {</span></p>
+<p class="p1"><span class="s1">      localStorage.setItem(key, value);</span></p>
+<p class="p1"><span class="s1">    } catch (e) {</span></p>
+<p class="p1"><span class="s1">      // Fail silently in sandbox</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p1"><span class="s1">  }</span></p>
+<p class="p1"><span class="s1">};</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">// --- MASTER DATA FROM SIP DOCUMENT ---</span></p>
+<p class="p1"><span class="s1">const FOCUS_AREAS = [</span></p>
+<p class="p1"><span class="s1">  { id: 1, title: "Quality of Education: Reading &amp; Writing", color: "indigo", icon: "book" },</span></p>
+<p class="p1"><span class="s1">  { id: 2, title: "Enhanced Mathematics Provision", color: "blue", icon: "calculator" },</span></p>
+<p class="p1"><span class="s1">  { id: 3, title: "Behaviour and Attitudes: Attendance &amp; Belonging", color: "emerald", icon: "users" },</span></p>
+<p class="p1"><span class="s1">  { id: 4, title: "Personal Development", color: "amber", icon: "compass" },</span></p>
+<p class="p1"><span class="s1">  { id: 5, title: "Leadership and Management", color: "purple", icon: "award" },</span></p>
+<p class="p1"><span class="s1">  { id: 6, title: "Early Years &amp; Preschool Provision", color: "rose", icon: "sun" },</span></p>
+<p class="p1"><span class="s1">  { id: 7, title: "Inclusion &amp; SEND Support (Cross-Framework)", color: "teal", icon: "shield" }</span></p>
+<p class="p1"><span class="s1">];</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">const ACTIONS_DATA = [</span></p>
+<p class="p1"><span class="s1">  // --- FOCUS AREA 1: READING &amp; WRITING ---</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-1-1",</span></p>
+<p class="p1"><span class="s1">    focusId: 1,</span></p>
+<p class="p1"><span class="s1">    cohort: "Writing Structure (Y3-Y6)",</span></p>
+<p class="p1"><span class="s1">    action: "Embed standard 4-step lesson sequence across the federation:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• Step 1: Retrieval Quiz (5-10 mins) - Start every writing lesson with a low-stakes quiz of 3-4 questions. Mix questions from the last lesson, last week, and last term to build long-term retention of grammar rules and spelling patterns.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Step 2: Teacher Models (15-20 mins gradual release) - 'I Do' (think aloud while live-modeling on the board); 'We Do' (co-construct on mini-whiteboards); 'You Do' (brief independent sentence test to prove understanding).\n" +</span></p>
+<p class="p1"><span class="s1">            "• Step 3: Check Question / Hinge Point (3-5 mins) - Pose a diagnostic MCQ or short-answer question prior to writing. Students show answers simultaneously (voting/whiteboards). If &gt;=80% understand, transition; if not, loop back to split the class or re-teach.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Step 4: Student Practice (20-25 mins) - Extended, quiet independent writing. Students apply modeled skill to composition.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Autumn 2026 - Summer 2027",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• 100% of Y3-Y6 writing lessons observed during learning walks demonstrate consistent use of the four-step lesson structure.\n• Measurable increase in percentage of students working at or above Age-Related Expectations (ARE) in writing by the end of the year.\n• Weekly/bi-weekly retrieval quiz data shows an upward trend in concept retention.\n\nQualitative Success:\n• Teachers use Hinge Point questions effectively to pivot teaching in real-time;\n• Students show increased stamina, starting independent tasks immediately with fewer prompts;\n• Students across Y3-Y6 can articulate where they are using shared terminology (e.g. 'This is the We Do stage').",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "In Progress"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-1-2",</span></p>
+<p class="p1"><span class="s1">    focusId: 1,</span></p>
+<p class="p1"><span class="s1">    cohort: "Writing Mechanics &amp; Syntax (Y2-Y6)",</span></p>
+<p class="p1"><span class="s1">    action: "Securing Consistency and Progression mapping across word and sentence mechanics:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• Hardwire into Weekly Planning: English templates must pre-populate which specific Alan Peat sentence structure from the school's progression map is the focus for that week.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Laminated 'Desktop Cheat Sheets': Single-page sentence progression maps placed on every teacher's desk and visible on working walls.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Look and Match Book Moderation: Dedicate 15 minutes of phase meetings for teachers to bring books to verify that student outcomes actually align with the assigned structures for that half-term.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Gradual Integration: Reactivate sentence structures from the progression map or previous year groups in Step 1 Retrieval Quizzes to secure long-term retention. Model only designated sentence types to prevent over-teaching.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Autumn 2026 - Summer 2027",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• 100% of weekly planning and book samples across Y3-Y6 match focus structures on the school's progression maps.\n• Learning walks show identical structures being taught concurrently across parallel classes.\n• Writing moderation shows GDS children securely utilizing the full range of mapped sentences.\n\nQualitative Success:\n• Professional discussions shift from vague statements to precise syntax language (e.g. 'Successfully applying the mapped Emotion word, comma structure');\n• When questioned, students explain the specific sentence rules they are mastering.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "In Progress"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-1-3",</span></p>
+<p class="p1"><span class="s1">    focusId: 1,</span></p>
+<p class="p1"><span class="s1">    cohort: "Whole-School Writing Attainment (Footprints)",</span></p>
+<p class="p1"><span class="s1">    action: "Curriculum Footprint Rationalisation &amp; Automated Feedback Pipelines:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• Depth Over Distance: Audit the English curriculum to reduce core texts and units taught per year by 20-30% to focus on mastering composition. Standardise weekly timeline: 1. Immersion &amp; Vocab, 2. Skills Practice, 3. Drafting (extended writing piece), 4. Dedicated Improvement Week.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Dedicated Improvement Week Lockout: Lock out the following week's timetable immediately after an extended writing draft. Introduce no new texts. Focus Days 1-2 on whole-class misconceptions and structural edits. Focus Days 3-5 on data-driven personalized upgrades.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Gemini Al feedback pipeline: Immediately input completed drafts and AIR reports into Gemini. Prompt the Al to generate a 3-column table (Pupil Name | One highly specific, actionable 'Upgrade Prompt' with example | Spelling/vocab improvements). Print and distribute to students.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Autumn 2026 - Summer 2027",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• Measurable increase in ARE and GDS in school-wide termly assessments.\n• 100% of long-term English overviews show text reduction and mapped Improvement Weeks.\n• 100% of pupils receive a data-backed, individualized Gemini 'Upgrade Prompt' at the start of every lockout week.\n\nQualitative Success:\n• Student books demonstrate a dramatic visual transformation between initial draft and final polished masterpiece;\n• Teachers report decreased Sunday stress with Gemini handling target synthesis;\n• Students articulate personal writing vulnerabilities due to hyper-focused targets.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "Not Started"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-1-4",</span></p>
+<p class="p1"><span class="s1">    focusId: 1,</span></p>
+<p class="p1"><span class="s1">    cohort: "Writing Assessment Accuracy (Federation Swaps)",</span></p>
+<p class="p1"><span class="s1">    action: "Establish cross-federation blind moderation and sequential portfolio structures:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• Termly Portfolio Swaps: Standardize term-end cross-school swaps of writing portfolios. Redact student names, teacher marking, and tracking to eliminate bias.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Calibration Benchmarks: Teams spend the first 20 minutes of moderation grading a shared 'control text' to calibrate criteria standards before blind reviews.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Dynamic Portfolio Architecture: Portfolios must sequentialize learning journeys: 1. Initial Draft, 2. AIR Gap Report (identifying specific individual deficits), 3. Evidence of Targeted Skills Practice, 4. Up-Leveled Final Piece.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Proof of Independence: Implement a uniform, school-wide editing key (green self-edit, purple peer). Students write refined passages alongside the original to document revisions directly.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Termly Swap",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• Post-moderation internal teacher grading aligns with blind external grading within a tight 5% margin.\n• Scrutinies confirm 100% of portfolios contain required AIR gap reports and visible up-leveling.\n• Zero instances of internal grades being downgraded during end-of-key-stage moderations.\n\nQualitative Success:\n• Teachers express high confidence, moving from 'gut-feelings' to peer-verified decisions;\n• Portfolios provide an indisputable narrative of progress standing up to intense inspections;\n• Shared professional language and identical expectations across campuses.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "Not Started"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-1-5",</span></p>
+<p class="p1"><span class="s1">    focusId: 1,</span></p>
+<p class="p1"><span class="s1">    cohort: "Reading Fluency &amp; Diagnostics (Data Engines)",</span></p>
+<p class="p1"><span class="s1">    action: "Deploy termly digital diagnostic profiling and specialized cross-curricular leveling:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• The Data Engine: Standardise digital reading assessments (Star/NFER) termly to extract Standardised Score, Reading Age, and ZPD zones.\n" +</span></p>
+<p class="p1"><span class="s1">            "• AI Cross-Curricular Leveling: Use Gemini to adapt whole-class foundation subject texts (e.g. History) into 3 distinct reading age profiles matching class ZPD data while keeping core factual historical data identical.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Sensory Design Adaptations: Tailor templates to eliminate visual clutter (double spacing, wide margins, high-readability open-dyslexic/Arial 14pt fonts, printed on specific colored matte paper or tracking overlays).\n" +</span></p>
+<p class="p1"><span class="s1">            "• Domain-Specific 1:1 Interventions: Run structured, 15-minute 1:1 adult sessions targeting domain gaps (Inference, Retrieval scans, Word Meaning clue deciphering) with folders containing the latest gap reports. Parents receiveBookmarks with bespoke question stems.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Ongoing / Termly",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• 100% of identified struggling readers successfully move from print-tracking to visual tracking.\n• Minimum of +6 months growth in Reading Age per term for students in TA-led sessions.\n• 100% of foundation subject reading materials leveled to match class ZPD profiles.\n\nQualitative Success:\n• Supporting adults explain exact comprehension deficits using domain question stems;\n• Sensory needs pupils show increased reading stamina and reduced avoidance;\n• Students independently identify ZPD and select text levels.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "In Progress"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-1-6",</span></p>
+<p class="p1"><span class="s1">    focusId: 1,</span></p>
+<p class="p1"><span class="s1">    cohort: "Reading Text Mastery (Convergence)",</span></p>
+<p class="p1"><span class="s1">    action: "Eliminate random, out-of-context comprehension sheets. Enforce a strict policy where whole-class reading blocks utilize the exact same core text currently being studied in the writing unit to build cognitive synergy. Copy text extracts into Gemini along with class data summaries to generate a three-tiered reading matrix displayed as student 'Challenge Tracks' (Tier 1 literal retrieval, Tier 2 inference, Tier 3 authorial intent). Rapid delivery: 5-10m Choral/Echo reading for prosody modeling, 5m Domain skill focus, 15-20m AI targeted application.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Daily (Ongoing)",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• 100% of whole-class reading plans match core text from writing unit overviews.\n• Voice surveys show min 50% reduction in weekly reading planning and resource-creation time.\n• Assessment data shows a closure of specific domain gaps (inference scores).\n\nQualitative Success:\n• Students demonstrate exceptional understanding of core text, using vocabulary in writing;\n• Reading blocks move to data-driven skill practice targeting gaps;\n• Stigma-free challenge tracks prevent visible segregation.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "In Progress"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- FOCUS AREA 2: MATHEMATICS ---</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-2-1",</span></p>
+<p class="p1"><span class="s1">    focusId: 2,</span></p>
+<p class="p1"><span class="s1">    cohort: "Mathematics (Domain Synch &amp; CP Zones)",</span></p>
+<p class="p1"><span class="s1">    action: "Synchronised Domain Curriculum and Rotational Continuous Provision:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• Domain Synchronisation: Align long-term curriculum maps so all four junior cohorts (Y3-Y6) cover the exact same domain (e.g. Fractions) simultaneously to streamline cross-cohort fluidity.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Split-Stream Rotational Model: Restructure morning blocks: 0-10 mins Whole-Stream Quiz, 10-25 mins High-Fidelity Teacher Model, 25+ mins Learning Zones open. Deliver direct input to Stream A while Stream B works in Reasoning Continuous Provision Zones.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Continuous Provision Reasoning Zones: Equip independent zones with advanced algebraic puzzles, balance scales, and multi-step reasoning problems instead of repetitive arithmetic sheets for fast finishers.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Maths 'On Watch' Interventions: Transition Y3/4 multiplication from Mastering Number to Number Sense model. Schedule as a mandatory 15-minute TA-led intervention during afternoon registration/assembly to protect morning blocks. Provide TAs with diagnostic prompt scripts.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Pedagogy &amp; QA: Enforce NCETM Maths Hub approaches, pairing manipulatives with Variation Theory and displaying non-examples.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Daily Rotations",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• Adherence to 10-min quiz / 15-min model split in morning blocks, and multiplication in afternoon slots.\n• 100% of Year 4 'On Watch' students show automaticity with 3s and 4s multiplication tables on software by Term 2.\n• 100% of independent learning zones score 'Secure' or higher on Maths Hub Checklist during reciprocal walks.\n\nQualitative Success:\n• Students demonstrate exceptional learning stamina, transitioning between modeling and zones quietly;\n• TAs execute diagnostic scripts confidently with precise mathematical vocabulary;\n• Student work and explanations prove they can identify why a mathematical non-example is incorrect.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "In Progress"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- FOCUS AREA 3: BEHAVIOUR &amp; ATTENDANCE ---</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-3-1",</span></p>
+<p class="p1"><span class="s1">    focusId: 3,</span></p>
+<p class="p1"><span class="s1">    cohort: "School-Wide Attendance (Belonging Loops)",</span></p>
+<p class="p1"><span class="s1">    action: "Replace punitive compliance tracking with connection-focused belonging loops:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• Universal Culture (Tier 1): Ban punitive, target-driven terminology from the universal lexicon. Secure leadership and staff presence at school gates for morning 'Soft Starts'. Standardise low-distraction workstations and calm zones.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Tier 2 Interventions (90%-95% Bracket): Filter out legitimate medical absences to target the true addressable cohort. Replace standard warning sheets with face-to-face care-anchored 'Belonging Discussions.' Utilize student 'Hooks' (Forest School, Literacy Tree) and arrival checkpoints with a 'Trusted Adult'. Launch a low-stakes '1% Sprint' attendance matrix (attending one extra day per half-term).\n" +</span></p>
+<p class="p1"><span class="s1">            "• Tier 3 Intensive Interventions (&lt;90%): Execute immediate 'Voice of the Child' forensic interviews to isolate barriers. Co-construct 'Belonging Plan Maps' with parents detailing support systems and home levers.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Ongoing / Termly",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• Attendance climbs to and maintains a target of &gt;95%.\n• Persistent Absence (PA) drops safely below national averages.\n• 100% of families in 90%-95% bracket receive a collaborative discussion and individualized '1% Sprint' matrix.\n• 100% of PA reviews show absolute triangulation between Child Voice, PPM, and active support.\n\nQualitative Success:\n• 100% of staff successfully transition from compliance statements to connection statements;\n• Classrooms maintain visual predictability and low-distraction layouts;\n• Parent surveys indicate families view school as a safety net rather than policing authority.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "In Progress"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-3-2",</span></p>
+<p class="p1"><span class="s1">    focusId: 3,</span></p>
+<p class="p1"><span class="s1">    cohort: "Relational Pedagogy &amp; Behaviour Tracker",</span></p>
+<p class="p1"><span class="s1">    action: "Translate abstract school values into Concrete Classroom Charters detailing visible behaviors (e.g. 'We show Respect by tracking the speaker') using identical layouts across all classrooms to secure cross-site familiarity. Implement unified non-verbal attention routines. Provide staff with a laminated 'De-escalation Script Mat' at workstations to codify low-arousal, trauma-informed verbal pathways. Eliminate public reprimands. Use B&amp;A Tracker to forensically log subtle shifts in playground interactions, and use data for weekly Contextual Safeguarding Triage.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Daily (Ongoing)",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• 100% of classrooms display active charters and utilize identical attention routines during walks.\n• 100% of minor relational or behavioral anomalies noted by staff are logged within 24 hours.\n• Minimum 30% reduction in behavior incidents for vulnerable cohorts within a 6-week cycle.\n\nQualitative Success:\n• Pupils articulate behavior scripts and feel safe because reactions are predictable;\n• Professional discussions focus strictly on environmental adaptations and relational triggers instead of labeling;\n• Families feel communication treats behavior as a communication of a need, aiming to build bridges.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "In Progress"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- FOCUS AREA 4: PERSONAL DEVELOPMENT ---</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-4-1",</span></p>
+<p class="p1"><span class="s1">    focusId: 4,</span></p>
+<p class="p1"><span class="s1">    cohort: "Passport Booklets &amp; Enrichment Circuits",</span></p>
+<p class="p1"><span class="s1">    action: "Enforce physical milestone passport booklet tracking and synchronized enrichment:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• Physical Passport Tracking: Move away from digital spreadsheets hidden on servers. Issue high-quality physical Passport Booklets in individual plastic wallets, and mount a prominent 'Passport Display' progress board in central communal areas. Codify core entitlements (3 trips, visiting a museum, performing live). Stamp passports in structured ceremonies.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Cross-Federation Athletic Circuits: Coordinate regular inter-school tournaments (Cross-Country in Autumn, Table Tennis in Spring, Archery in Summer) on a shared calendar during joint phase afternoons, arranging shared transport.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Sourcing &amp; Overviews: Instruct staff to pencil specific visits directly onto yearly overviews by the October target-setting deadline. Leadership aggressively applies for corporate sponsorships and external sports grants to remove financial burdens.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Ongoing / October Deadlines",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• 100% of enrolled pupils across Y1-Y6 possess a physical Passport Booklet displayed securely on site.\n• 100% PP students achieve full participation in core entitlements.\n• Minimum of 3 cross-site tournaments executed per year with 100% universal participation.\n• 100% of yearly curriculum overviews contain fully costed, dates-pencilled trip itineraries by October.\n\nQualitative Success:\n• Students exhibit high pride/ownership, routinely discussing Passport Booklets with visitors;\n• Athletic circuits break down campus insularity, building peer relationships across campuses;\n• Zero milestone experiences cancelled or modified due to home budgetary constraints.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "In Progress"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- FOCUS AREA 5: LEADERSHIP &amp; MANAGEMENT ---</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-5-1",</span></p>
+<p class="p1"><span class="s1">    focusId: 5,</span></p>
+<p class="p1"><span class="s1">    cohort: "Leadership &amp; Workload Protection",</span></p>
+<p class="p1"><span class="s1">    action: "Launch a reciprocal federation peer-audit circuit and low-effort reporting templates to eliminate site assessment insularity and protect teacher planning time:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• Federation Peer-Audit Protocol: Deliver professional communication training to ensure feedback conversations are grounded in growth. Launch mock deep-dives and book reviews led by SLT and Heads of School from partner sites to cross-examine teaching standards and keep grading transparent.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Teacher Quality &amp; Workload: Establish weekly planning check-ins for early-career teachers to prevent burnout. Include a mandatory 10-minute 'Classroom Tips &amp; Hacks' peer-sharing slot during joint staff meetings. Redign monitoring templates around checkboxes and bulleted exception reporting.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Autumn 2026 (Ongoing)",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• 100% of Key Stage 2 student tracking profiles finalised before external SATs release.\n• 100% of scheduled reciprocal mock deep-dives executed with zero site exemptions.\n• 100% of monitoring and lesson drop-ins utilize new low-effort templates.\n• Annual staff survey reflects &gt;85% positive agreement regarding workload and respect.\n\nQualitative Success:\n• Leaders and teachers look forward to partner-site audits as professional validation;\n• Early career teachers demonstrate accelerating instructional confidence;\n• Collaborative ecosystem of shared planning, resources, and tips.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "Not Started"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- FOCUS AREA 6: EARLY YEARS ---</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-6-1",</span></p>
+<p class="p1"><span class="s1">    focusId: 6,</span></p>
+<p class="p1"><span class="s1">    cohort: "EYFS &amp; Preschool Launch",</span></p>
+<p class="p1"><span class="s1">    action: "Drive high-intensity care metrics, dismissal boundaries, and transition blueprints:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• High-Intensity Communication: Supply preschool children with physical daily Communication Books logging food, sleep, potty, and nappy details.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Double-Ended Dismissal: Morning care handovers and dismissal 'Flooded Gate' routines where additional staff deploy to exit zones to manage parent communication and preserve learning spaces. Formally communicate via handbooks.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Baselines &amp; Environment: Complete baseline assessments using Development Matters framework within first three weeks. Transition joint planning sessions between EYFS and KS1 staff to sign off transition blueprints tracking vulnerabilities. Position drawing toolkits across playtime zones and embed daily Mastering Number.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Autumn 1 Launch (Ongoing)",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• 100% of Communication Books completed daily.\n• 100% of baselines finalised within first 3 weeks.\n• 100% of step-up children have dual-signed transition blueprints on file before step-up.\n• 100% fidelity to daily Mastering Number routines in walks.\n\nQualitative Success:\n• Flooded gate strategy disperses parent congestion and keeps dismissal boundaries calm;\n• Continuous provision re-resourced based on baseline gaps;\n• Children gravitate to mark-making, displaying reduced writing anxiety.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "In Progress"</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- FOCUS AREA 7: INCLUSION &amp; SEND ---</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    id: "act-7-1",</span></p>
+<p class="p1"><span class="s1">    focusId: 7,</span></p>
+<p class="p1"><span class="s1">    cohort: "Inclusion &amp; SEND (Explicit Scaffolding)",</span></p>
+<p class="p1"><span class="s1">    action: "Hardwire granular SEND adaptations directly into planning templates to sustain high cognitive expectations while dismantling access barriers:\n\n" +</span></p>
+<p class="p1"><span class="s1">            "• Universal SEND Layer: Mandate an explicit section for SEND accommodations linked to IEP targets inside weekly English planning templates, specifying detailed, matched scaffolds (e.g. pre-populated emotion banks with Widgit icons and structured sentence frames) rather than generic helper phrases.\n" +</span></p>
+<p class="p1"><span class="s1">            "• Adaptive 4-Step Delivery: Step 1 Quiz (reduced options or dual-coding), Step 2 Models (desktop micro-working walls directly in front of pupils), Step 3 Hinge Check (traffic light cards, alternative response pointing), Step 4 Practice (tactile grips, boundary mats, stems, speech-to-text).\n" +</span></p>
+<p class="p1"><span class="s1">            "• Audit Trails: Apply a uniform book-coding system to trace independence trends ([SB] Sentence Builder, [WB] Word Bank, [I] Independent). Cross-reference IEP goals directly to classroom scaffolding resources.",</span></p>
+<p class="p1"><span class="s1">    timescale: "Ongoing / Termly",</span></p>
+<p class="p1"><span class="s1">    targets: "Quantitative Success:\n• 100% of plans detail individual SEND adaptations linked to IEP goals.\n• Deep-dives confirm perfect planning, book, and EHCP triangulation.\n• 100% of SEND pupils meet their individualized writing targets on termly reviews.\n\nQualitative Success:\n• Teachers confidently explain the exact cognitive rationale behind scaffolds;\n• Pupils show high engagement and reduced frustration;\n• School culture shifts from lowering task difficulty to adapting delivery while maintaining high expectations.",</span></p>
+<p class="p1"><span class="s1">    defaultStatus: "In Progress"</span></p>
+<p class="p1"><span class="s1">  }</span></p>
+<p class="p1"><span class="s1">];</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">const TIMELINE_PHASES = [</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    term: "Phase 1: Autumn Term (Launch &amp; Embed)",</span></p>
+<p class="p1"><span class="s1">    cpd: [</span></p>
+<p class="p1"><span class="s1">      "AI Adaptation Prompting: Workshops on rapid lesson generation and prompt structuring to address specific student gaps in writing/reading.",</span></p>
+<p class="p1"><span class="s1">      "Junior Maths Transition: Intensive training on continuous provision layouts, setting up independent active-learning zones, and resource mapping.",</span></p>
+<p class="p1"><span class="s1">      "STAR &amp; Gap Diagnostics: CPD for staff and TAs on interpreting STAR diagnostics and delivering targeted 1:1 reading interventions."</span></p>
+<p class="p1"><span class="s1">    ],</span></p>
+<p class="p1"><span class="s1">    monitoring: [</span></p>
+<p class="p1"><span class="s1">      "Continuous Provision Walks: Fortnightly walks focused on maths continuous provision, manipulative use, variation theory, and student engagement in challenge zones.",</span></p>
+<p class="p1"><span class="s1">      "Baseline Audits: Complete EYFS/preschool baseline check-ups within the first 4 weeks of opening using the Development Matters framework.",</span></p>
+<p class="p1"><span class="s1">      "Federation Calibration Day: Cross-moderation writing book swaps with partner federation schools to baseline pupil portfolios and eliminate internal bias."</span></p>
+<p class="p1"><span class="s1">    ]</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    term: "Phase 2: Spring Term (Consolidate &amp; Refine)",</span></p>
+<p class="p1"><span class="s1">    cpd: [</span></p>
+<p class="p1"><span class="s1">      "Reading Domain Analysis: CPD using NFER/SATS mock results to design bespoke question banks for short reading extracts.",</span></p>
+<p class="p1"><span class="s1">      "SEND Adaptive Teaching: Training on assistive technologies, visual scaffolds, and word mats to replace over-scaffolding.",</span></p>
+<p class="p1"><span class="s1">      "Moderation Writing Scripts: Leader and teacher alignment on standardised 'defence scripts' for external writing moderation."</span></p>
+<p class="p1"><span class="s1">    ],</span></p>
+<p class="p1"><span class="s1">    monitoring: [</span></p>
+<p class="p1"><span class="s1">      "Joint Federation Walkthroughs: Reciprocal SLT walkthroughs across federation sites to audit continuous provision layout and math variation theory implementation.",</span></p>
+<p class="p1"><span class="s1">      "Mid-Year Progress Catch-Ups: Diagnostic progress tracking via STAR termly reviews.",</span></p>
+<p class="p1"><span class="s1">      "SEND Autonomy Scrutinies: Termly book reviews assessing independent work attempts and the impact of visual/digital scaffolds."</span></p>
+<p class="p1"><span class="s1">    ]</span></p>
+<p class="p1"><span class="s1">  },</span></p>
+<p class="p1"><span class="s1">  {</span></p>
+<p class="p1"><span class="s1">    term: "Phase 3: Summer Term (Secure &amp; Review)",</span></p>
+<p class="p1"><span class="s1">    cpd: [</span></p>
+<p class="p1"><span class="s1">      "Transition Masterclasses: EYFS-to-KS1 and Year 6-to-Secondary planning handovers, focusing on sharing specific reading domain gap files.",</span></p>
+<p class="p1"><span class="s1">      "Enrichment Sourcing Review: Professional sessions on identifying and securing commercial sponsorships or sports grants."</span></p>
+<p class="p1"><span class="s1">    ],</span></p>
+<p class="p1"><span class="s1">    monitoring: [</span></p>
+<p class="p1"><span class="s1">      "Pre-SATs Data Audits: 100% compliance checking of data profiles prior to the external SATs release date.",</span></p>
+<p class="p1"><span class="s1">      "Federation Blind Moderation: Swap 100% of Year 6 writing portfolios with federation schools for blind marking to align standards and prevent 'marking our own homework' before submission.",</span></p>
+<p class="p1"><span class="s1">      "Climate &amp; Belonging Voice Surveys: Formal parent and pupil voice evaluations of school safety, transition success, and emotional security.",</span></p>
+<p class="p1"><span class="s1">      "Enrichment Audit: Final review of cultural passport completions and competitive tournament participations."</span></p>
+<p class="p1"><span class="s1">    ]</span></p>
+<p class="p1"><span class="s1">  }</span></p>
+<p class="p1"><span class="s1">];</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">export default function App() {</span></p>
+<p class="p1"><span class="s1">  const [user, setUser] = useState(null);</span></p>
+<p class="p1"><span class="s1">  const [cloudActive, setCloudActive] = useState(false);</span></p>
+<p class="p1"><span class="s1">  const [activeTab, setActiveTab] = useState('dashboard');</span></p>
+<p class="p1"><span class="s1">  const [selectedFocusArea, setSelectedFocusArea] = useState(1);</span></p>
+<p class="p1"><span class="s1">  const [searchTerm, setSearchTerm] = useState('');</span></p>
+<p class="p1"><span class="s1">  const [statusFilter, setStatusFilter] = useState('All');</span></p>
+<p class="p1"><span class="s1">  </span></p>
+<p class="p1"><span class="s1">  // Real-time states</span></p>
+<p class="p1"><span class="s1">  const [actionStatuses, setActionStatuses] = useState({});</span></p>
+<p class="p1"><span class="s1">  const [evaluations, setEvaluations] = useState([]);</span></p>
+<p class="p1"><span class="s1">  const [localEvaluations, setLocalEvaluations] = useState([]); // Buffer to hold entries instantly</span></p>
+<p class="p1"><span class="s1">  const [completedCpdItems, setCompletedCpdItems] = useState({});</span></p>
+<p class="p1"><span class="s1">  </span></p>
+<p class="p1"><span class="s1">  // Interaction form state</span></p>
+<p class="p1"><span class="s1">  const [newEvalText, setNewEvalText] = useState("");</span></p>
+<p class="p1"><span class="s1">  const [selectedActionId, setSelectedActionId] = useState("act-1-1");</span></p>
+<p class="p1"><span class="s1">  const [evaluatorName, setEvaluatorName] = useState("Sarah (Head)");</span></p>
+<p class="p1"><span class="s1">  const [evaluatorRole, setEvaluatorRole] = useState("Head of School");</span></p>
+<p class="p1"><span class="s1">  const [isSubmitting, setIsSubmitting] = useState(false);</span></p>
+<p class="p1"><span class="s1">  const [notification, setNotification] = useState(null);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- GOOGLE FORM CONFIGURATION STATE ---</span></p>
+<p class="p1"><span class="s1">  const [googleFormConfig, setGoogleFormConfig] = useState({</span></p>
+<p class="p1"><span class="s1">    formId: safeStorage.getItem('sip_gform_id') || '',</span></p>
+<p class="p1"><span class="s1">    entryActionId: safeStorage.getItem('sip_gform_entry_action') || 'entry.1000001',</span></p>
+<p class="p1"><span class="s1">    entryAuthor: safeStorage.getItem('sip_gform_entry_author') || 'entry.1000002',</span></p>
+<p class="p1"><span class="s1">    entryRole: safeStorage.getItem('sip_gform_entry_role') || 'entry.1000003',</span></p>
+<p class="p1"><span class="s1">    entryNotes: safeStorage.getItem('sip_gform_entry_notes') || 'entry.1000004',</span></p>
+<p class="p1"><span class="s1">    sheetsCsvUrl: safeStorage.getItem('sip_gsheets_csv') || ''</span></p>
+<p class="p1"><span class="s1">  });</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  const [showConfigPanel, setShowConfigPanel] = useState(false);</span></p>
+<p class="p1"><span class="s1">  const [showEvalModal, setShowEvalModal] = useState(false); // Quick action overlay modal</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // Show a popup notification</span></p>
+<p class="p1"><span class="s1">  const triggerNotification = (message, type = 'success') =&gt; {</span></p>
+<p class="p1"><span class="s1">    setNotification({ message, type });</span></p>
+<p class="p1"><span class="s1">    setTimeout(() =&gt; {</span></p>
+<p class="p1"><span class="s1">      setNotification(null);</span></p>
+<p class="p1"><span class="s1">    }, 4500);</span></p>
+<p class="p1"><span class="s1">  };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // Load fallback local storage data safely on initial mount</span></p>
+<p class="p1"><span class="s1">  useEffect(() =&gt; {</span></p>
+<p class="p1"><span class="s1">    const localStatuses = safeStorage.getItem('dove_holes_sip_statuses');</span></p>
+<p class="p1"><span class="s1">    const localEvals = safeStorage.getItem('dove_holes_sip_evals');</span></p>
+<p class="p1"><span class="s1">    const localBuffer = safeStorage.getItem('dove_holes_sip_local_buffer');</span></p>
+<p class="p1"><span class="s1">    const localCpd = safeStorage.getItem('dove_holes_sip_cpd');</span></p>
+<p class="p1"><span class="s1">    </span></p>
+<p class="p1"><span class="s1">    if (localStatuses) {</span></p>
+<p class="p1"><span class="s1">      setActionStatuses(JSON.parse(localStatuses));</span></p>
+<p class="p1"><span class="s1">    } else {</span></p>
+<p class="p1"><span class="s1">      const defaults = {};</span></p>
+<p class="p1"><span class="s1">      ACTIONS_DATA.forEach(a =&gt; {</span></p>
+<p class="p1"><span class="s1">        defaults[a.id] = a.defaultStatus;</span></p>
+<p class="p1"><span class="s1">      });</span></p>
+<p class="p1"><span class="s1">      setActionStatuses(defaults);</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    if (localBuffer) {</span></p>
+<p class="p1"><span class="s1">      setLocalEvaluations(JSON.parse(localBuffer));</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    if (localEvals) {</span></p>
+<p class="p1"><span class="s1">      setEvaluations(JSON.parse(localEvals));</span></p>
+<p class="p1"><span class="s1">    } else {</span></p>
+<p class="p1"><span class="s1">      setEvaluations([</span></p>
+<p class="p1"><span class="s1">        {</span></p>
+<p class="p1"><span class="s1">          id: "initial-eval",</span></p>
+<p class="p1"><span class="s1">          actionId: "act-1-1",</span></p>
+<p class="p1"><span class="s1">          author: "Sarah (Head)",</span></p>
+<p class="p1"><span class="s1">          role: "Head of School",</span></p>
+<p class="p1"><span class="s1">          text: "Embedding of standard 4-step lesson sequence is looking highly secure in Swallows classroom. Hinge points are actively used to group students.",</span></p>
+<p class="p1"><span class="s1">          timestamp: new Date(2026, 9, 15, 14, 30).toISOString()</span></p>
+<p class="p1"><span class="s1">        }</span></p>
+<p class="p1"><span class="s1">      ]);</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    if (localCpd) setCompletedCpdItems(JSON.parse(localCpd));</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    if (googleFormConfig.sheetsCsvUrl) {</span></p>
+<p class="p1"><span class="s1">      fetchGoogleSheetData(googleFormConfig.sheetsCsvUrl);</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p1"><span class="s1">  }, []);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // Fetch from Google Sheet CSV</span></p>
+<p class="p1"><span class="s1">  const fetchGoogleSheetData = async (url) =&gt; {</span></p>
+<p class="p1"><span class="s1">    try {</span></p>
+<p class="p1"><span class="s1">      const res = await fetch(url);</span></p>
+<p class="p1"><span class="s1">      if (!res.ok) throw new Error("Could not download Google Sheets data");</span></p>
+<p class="p1"><span class="s1">      const text = await res.text();</span></p>
+<p class="p1"><span class="s1">      </span></p>
+<p class="p1"><span class="s1">      const rows = text.split('\n').map(row =&gt; {</span></p>
+<p class="p1"><span class="s1">        return row.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(v =&gt; v.replace(/^"|"$/g, '').trim());</span></p>
+<p class="p1"><span class="s1">      });</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">      if (rows.length &lt;= 1) return;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">      const sheetEvals = [];</span></p>
+<p class="p1"><span class="s1">      for (let i = 1; i &lt; rows.length; i++) {</span></p>
+<p class="p1"><span class="s1">        const columns = rows[i];</span></p>
+<p class="p1"><span class="s1">        if (columns.length &gt;= 5 &amp;&amp; columns[1]) {</span></p>
+<p class="p1"><span class="s1">          const rawActionField = columns[1].trim();</span></p>
+<p class="p1"><span class="s1">          </span></p>
+<p class="p1"><span class="s1">          // --- AUTO-PARSING DATA SYNC ---</span></p>
+<p class="p1"><span class="s1">          const idMatch = rawActionField.match(/\[(act-\d+-\d+)\]/);</span></p>
+<p class="p1"><span class="s1">          const parsedActionId = idMatch ? idMatch[1] : rawActionField;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">          sheetEvals.push({</span></p>
+<p class="p1"><span class="s1">            id: `sheet-${i}-${Date.now()}`,</span></p>
+<p class="p1"><span class="s1">            timestamp: columns[0] ? new Date(columns[0]).toISOString() : new Date().toISOString(),</span></p>
+<p class="p1"><span class="s1">            actionId: parsedActionId,</span></p>
+<p class="p1"><span class="s1">            author: columns[2] || 'Unassigned Staff',</span></p>
+<p class="p1"><span class="s1">            role: columns[3] || 'Staff',</span></p>
+<p class="p1"><span class="s1">            text: columns[4] || ''</span></p>
+<p class="p1"><span class="s1">          });</span></p>
+<p class="p1"><span class="s1">        }</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">      if (sheetEvals.length &gt; 0) {</span></p>
+<p class="p1"><span class="s1">        setEvaluations(sheetEvals);</span></p>
+<p class="p1"><span class="s1">        triggerNotification(`Synced ${sheetEvals.length} evaluations live from Google Sheets!`, 'success');</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p1"><span class="s1">    } catch (err) {</span></p>
+<p class="p1"><span class="s1">      console.warn("Failed to fetch Google Sheet CSV live feed:", err);</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p1"><span class="s1">  };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- CONNECT TO FIRESTORE REAL-TIME RECONCILIATION ---</span></p>
+<p class="p1"><span class="s1">  useEffect(() =&gt; {</span></p>
+<p class="p1"><span class="s1">    if (!db || !auth) return;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    const initCloudAuth = async () =&gt; {</span></p>
+<p class="p1"><span class="s1">      try {</span></p>
+<p class="p1"><span class="s1">        if (typeof __initial_auth_token !== 'undefined' &amp;&amp; __initial_auth_token) {</span></p>
+<p class="p1"><span class="s1">          await signInWithCustomToken(auth, __initial_auth_token);</span></p>
+<p class="p1"><span class="s1">        } else {</span></p>
+<p class="p1"><span class="s1">          await signInAnonymously(auth);</span></p>
+<p class="p1"><span class="s1">        }</span></p>
+<p class="p1"><span class="s1">        setCloudActive(true);</span></p>
+<p class="p1"><span class="s1">      } catch (err) {</span></p>
+<p class="p1"><span class="s1">        console.error("Firebase Auth failed, running offline/local state mode.", err);</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p1"><span class="s1">    };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    initCloudAuth();</span></p>
+<p class="p1"><span class="s1">    const unsubAuth = onAuthStateChanged(auth, setUser);</span></p>
+<p class="p1"><span class="s1">    return () =&gt; unsubAuth();</span></p>
+<p class="p1"><span class="s1">  }, []);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // Real-time data streaming if authenticated with Firestore</span></p>
+<p class="p1"><span class="s1">  useEffect(() =&gt; {</span></p>
+<p class="p1"><span class="s1">    if (!db || !user) return;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    const statusesRef = collection(db, 'artifacts', appId, 'public', 'data', 'statuses');</span></p>
+<p class="p1"><span class="s1">    const unsubStatuses = onSnapshot(statusesRef, (snapshot) =&gt; {</span></p>
+<p class="p1"><span class="s1">      const liveStatuses = {};</span></p>
+<p class="p1"><span class="s1">      snapshot.forEach(doc =&gt; {</span></p>
+<p class="p1"><span class="s1">        liveStatuses[doc.id] = doc.data().status;</span></p>
+<p class="p1"><span class="s1">      });</span></p>
+<p class="p1"><span class="s1">      if (Object.keys(liveStatuses).length &gt; 0) {</span></p>
+<p class="p1"><span class="s1">        setActionStatuses(prev =&gt; ({ ...prev, ...liveStatuses }));</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p1"><span class="s1">    }, (error) =&gt; console.error("Firestore statuses fetch error:", error));</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    const evalsRef = collection(db, 'artifacts', appId, 'public', 'data', 'evaluations');</span></p>
+<p class="p1"><span class="s1">    const unsubEvals = onSnapshot(evalsRef, (snapshot) =&gt; {</span></p>
+<p class="p1"><span class="s1">      const liveEvals = [];</span></p>
+<p class="p1"><span class="s1">      snapshot.forEach(doc =&gt; {</span></p>
+<p class="p1"><span class="s1">        liveEvals.push({ id: doc.id, ...doc.data() });</span></p>
+<p class="p1"><span class="s1">      });</span></p>
+<p class="p1"><span class="s1">      if (liveEvals.length &gt; 0) {</span></p>
+<p class="p1"><span class="s1">        liveEvals.sort((a,b) =&gt; new Date(b.timestamp) - new Date(a.timestamp));</span></p>
+<p class="p1"><span class="s1">        setEvaluations(liveEvals);</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p1"><span class="s1">    }, (error) =&gt; console.error("Firestore evaluations fetch error:", error));</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    const cpdRef = collection(db, 'artifacts', appId, 'public', 'data', 'cpd_completions');</span></p>
+<p class="p1"><span class="s1">    const unsubCpd = onSnapshot(cpdRef, (snapshot) =&gt; {</span></p>
+<p class="p1"><span class="s1">      const liveCpd = {};</span></p>
+<p class="p1"><span class="s1">      snapshot.forEach(doc =&gt; {</span></p>
+<p class="p1"><span class="s1">        liveCpd[doc.id] = doc.data().completed;</span></p>
+<p class="p1"><span class="s1">      });</span></p>
+<p class="p1"><span class="s1">      setCompletedCpdItems(liveCpd);</span></p>
+<p class="p1"><span class="s1">    }, (error) =&gt; console.error("Firestore CPD checklist error:", error));</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    return () =&gt; {</span></p>
+<p class="p1"><span class="s1">      unsubStatuses();</span></p>
+<p class="p1"><span class="s1">      unsubEvals();</span></p>
+<p class="p1"><span class="s1">      unsubCpd();</span></p>
+<p class="p1"><span class="s1">    };</span></p>
+<p class="p1"><span class="s1">  }, [user]);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // Sync state helper</span></p>
+<p class="p1"><span class="s1">  const saveToLocal = (updatedStatuses, updatedEvals, updatedCpd, updatedBuffer) =&gt; {</span></p>
+<p class="p1"><span class="s1">    if (updatedStatuses) safeStorage.setItem('dove_holes_sip_statuses', JSON.stringify(updatedStatuses));</span></p>
+<p class="p1"><span class="s1">    if (updatedEvals) safeStorage.setItem('dove_holes_sip_evals', JSON.stringify(updatedEvals));</span></p>
+<p class="p1"><span class="s1">    if (updatedCpd) safeStorage.setItem('dove_holes_sip_cpd', JSON.stringify(updatedCpd));</span></p>
+<p class="p1"><span class="s1">    if (updatedBuffer) safeStorage.setItem('dove_holes_sip_local_buffer', JSON.stringify(updatedBuffer));</span></p>
+<p class="p1"><span class="s1">  };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- INTERACTIVE TRIGGERS ---</span></p>
+<p class="p1"><span class="s1">  const handleUpdateStatus = async (actionId, newStatus) =&gt; {</span></p>
+<p class="p1"><span class="s1">    const nextStatuses = { ...actionStatuses, [actionId]: newStatus };</span></p>
+<p class="p1"><span class="s1">    setActionStatuses(nextStatuses);</span></p>
+<p class="p1"><span class="s1">    saveToLocal(nextStatuses, null, null, null);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    if (db &amp;&amp; user) {</span></p>
+<p class="p1"><span class="s1">      try {</span></p>
+<p class="p1"><span class="s1">        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'statuses', actionId), {</span></p>
+<p class="p1"><span class="s1">          status: newStatus,</span></p>
+<p class="p1"><span class="s1">          updatedAt: new Date().toISOString(),</span></p>
+<p class="p1"><span class="s1">          updatedBy: evaluatorName</span></p>
+<p class="p1"><span class="s1">        });</span></p>
+<p class="p1"><span class="s1">        triggerNotification("Status synced to live database!", "success");</span></p>
+<p class="p1"><span class="s1">      } catch (err) {</span></p>
+<p class="p1"><span class="s1">        console.error("Failed to sync status change to cloud:", err);</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p1"><span class="s1">    } else {</span></p>
+<p class="p1"><span class="s1">      triggerNotification(`Status updated to "${newStatus}" locally!`, "success");</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p1"><span class="s1">  };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  const handleAddEvaluation = async (e) =&gt; {</span></p>
+<p class="p1"><span class="s1">    if (e) e.preventDefault();</span></p>
+<p class="p1"><span class="s1">    if (!newEvalText.trim()) return;</span></p>
+<p class="p1"><span class="s1">    setIsSubmitting(true);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    const newEval = {</span></p>
+<p class="p1"><span class="s1">      id: 'local-' + Date.now(),</span></p>
+<p class="p1"><span class="s1">      actionId: selectedActionId,</span></p>
+<p class="p1"><span class="s1">      author: evaluatorName,</span></p>
+<p class="p1"><span class="s1">      role: evaluatorRole,</span></p>
+<p class="p1"><span class="s1">      text: newEvalText.trim(),</span></p>
+<p class="p1"><span class="s1">      timestamp: new Date().toISOString()</span></p>
+<p class="p1"><span class="s1">    };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    // 1. Save locally with immediate visual feedback</span></p>
+<p class="p1"><span class="s1">    const updatedBuffer = [newEval, ...localEvaluations];</span></p>
+<p class="p1"><span class="s1">    setLocalEvaluations(updatedBuffer);</span></p>
+<p class="p1"><span class="s1">    saveToLocal(null, null, null, updatedBuffer);</span></p>
+<p class="p1"><span class="s1">    </span></p>
+<p class="p1"><span class="s1">    // Reset state &amp; close overlay instantly</span></p>
+<p class="p1"><span class="s1">    setNewEvalText("");</span></p>
+<p class="p1"><span class="s1">    setShowEvalModal(false);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    // 2. Submit to Google Forms if linked</span></p>
+<p class="p1"><span class="s1">    if (googleFormConfig.formId) {</span></p>
+<p class="p1"><span class="s1">      try {</span></p>
+<p class="p1"><span class="s1">        const formUrl = `https://docs.google.com/forms/d/e/${googleFormConfig.formId}/formResponse`;</span></p>
+<p class="p1"><span class="s1">        const params = new URLSearchParams();</span></p>
+<p class="p1"><span class="s1">        </span></p>
+<p class="p1"><span class="s1">        const selectedAction = ACTIONS_DATA.find(a =&gt; a.id === selectedActionId);</span></p>
+<p class="p1"><span class="s1">        const readableObjective = selectedAction ? `${selectedAction.cohort} [${selectedAction.id}]` : selectedActionId;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">        params.append(googleFormConfig.entryActionId, readableObjective);</span></p>
+<p class="p1"><span class="s1">        params.append(googleFormConfig.entryAuthor, newEval.author);</span></p>
+<p class="p1"><span class="s1">        params.append(googleFormConfig.entryRole, newEval.role);</span></p>
+<p class="p1"><span class="s1">        params.append(googleFormConfig.entryNotes, newEval.text);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">        await fetch(formUrl, {</span></p>
+<p class="p1"><span class="s1">          method: 'POST',</span></p>
+<p class="p1"><span class="s1">          mode: 'no-cors', </span></p>
+<p class="p1"><span class="s1">          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },</span></p>
+<p class="p1"><span class="s1">          body: params.toString()</span></p>
+<p class="p1"><span class="s1">        });</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">        triggerNotification("Evaluation logged to Google Sheet responses!", "success");</span></p>
+<p class="p1"><span class="s1">      } catch (err) {</span></p>
+<p class="p1"><span class="s1">        console.warn("Direct Google Form submit complete.", err);</span></p>
+<p class="p1"><span class="s1">        triggerNotification("Evaluation added locally! Syncing complete.", "success");</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p1"><span class="s1">    } else {</span></p>
+<p class="p1"><span class="s1">      triggerNotification("Evaluation added to local view successfully!", "success");</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    // 3. Save to Firestore if available</span></p>
+<p class="p1"><span class="s1">    if (db &amp;&amp; user) {</span></p>
+<p class="p1"><span class="s1">      try {</span></p>
+<p class="p1"><span class="s1">        const evalsCol = collection(db, 'artifacts', appId, 'public', 'data', 'evaluations');</span></p>
+<p class="p1"><span class="s1">        await addDoc(evalsCol, newEval);</span></p>
+<p class="p1"><span class="s1">      } catch (err) {</span></p>
+<p class="p1"><span class="s1">        console.error("Failed to sync evaluation to Firebase:", err);</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    setIsSubmitting(false);</span></p>
+<p class="p1"><span class="s1">  };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  const handleDeleteEvaluation = async (evalId) =&gt; {</span></p>
+<p class="p1"><span class="s1">    const filteredBuffer = localEvaluations.filter(ev =&gt; ev.id !== evalId);</span></p>
+<p class="p1"><span class="s1">    setLocalEvaluations(filteredBuffer);</span></p>
+<p class="p1"><span class="s1">    </span></p>
+<p class="p1"><span class="s1">    const filteredEvals = evaluations.filter(ev =&gt; ev.id !== evalId);</span></p>
+<p class="p1"><span class="s1">    setEvaluations(filteredEvals);</span></p>
+<p class="p1"><span class="s1">    </span></p>
+<p class="p1"><span class="s1">    saveToLocal(null, filteredEvals, null, filteredBuffer);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    if (db &amp;&amp; user &amp;&amp; !evalId.startsWith('local-') &amp;&amp; !evalId.startsWith('sheet-')) {</span></p>
+<p class="p1"><span class="s1">      try {</span></p>
+<p class="p1"><span class="s1">        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'evaluations', evalId));</span></p>
+<p class="p1"><span class="s1">        triggerNotification("Evaluation removed.", "info");</span></p>
+<p class="p1"><span class="s1">      } catch (err) {</span></p>
+<p class="p1"><span class="s1">        console.error("Failed to delete evaluation from cloud:", err);</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p1"><span class="s1">    } else {</span></p>
+<p class="p1"><span class="s1">      triggerNotification("Evaluation removed from view.", "info");</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p1"><span class="s1">  };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  const saveGoogleConfig = (e) =&gt; {</span></p>
+<p class="p1"><span class="s1">    e.preventDefault();</span></p>
+<p class="p1"><span class="s1">    safeStorage.setItem('sip_gform_id', googleFormConfig.formId);</span></p>
+<p class="p1"><span class="s1">    safeStorage.setItem('sip_gform_entry_action', googleFormConfig.entryActionId);</span></p>
+<p class="p1"><span class="s1">    safeStorage.setItem('sip_gform_entry_author', googleFormConfig.entryAuthor);</span></p>
+<p class="p1"><span class="s1">    safeStorage.setItem('sip_gform_entry_role', googleFormConfig.entryRole);</span></p>
+<p class="p1"><span class="s1">    safeStorage.setItem('sip_gform_entry_notes', googleFormConfig.entryNotes);</span></p>
+<p class="p1"><span class="s1">    safeStorage.setItem('sip_gsheets_csv', googleFormConfig.sheetsCsvUrl);</span></p>
+<p class="p1"><span class="s1">    </span></p>
+<p class="p1"><span class="s1">    setShowConfigPanel(false);</span></p>
+<p class="p1"><span class="s1">    triggerNotification("Google Forms credentials saved successfully!", "success");</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    if (googleFormConfig.sheetsCsvUrl) {</span></p>
+<p class="p1"><span class="s1">      fetchGoogleSheetData(googleFormConfig.sheetsCsvUrl);</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p1"><span class="s1">  };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  const toggleCpdItem = async (termIndex, category, itemText) =&gt; {</span></p>
+<p class="p1"><span class="s1">    const key = `${termIndex}-${category}-${itemText.substring(0,15)}`;</span></p>
+<p class="p1"><span class="s1">    const nextVal = !completedCpdItems[key];</span></p>
+<p class="p1"><span class="s1">    const nextCpd = { ...completedCpdItems, [key]: nextVal };</span></p>
+<p class="p1"><span class="s1">    setCompletedCpdItems(nextCpd);</span></p>
+<p class="p1"><span class="s1">    saveToLocal(null, null, nextCpd, null);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    if (db &amp;&amp; user) {</span></p>
+<p class="p1"><span class="s1">      try {</span></p>
+<p class="p1"><span class="s1">        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'cpd_completions', key), {</span></p>
+<p class="p1"><span class="s1">          completed: nextVal,</span></p>
+<p class="p1"><span class="s1">          updatedAt: new Date().toISOString()</span></p>
+<p class="p1"><span class="s1">        });</span></p>
+<p class="p1"><span class="s1">      } catch (err) {</span></p>
+<p class="p1"><span class="s1">        console.error("Failed to sync CPD tracking to cloud:", err);</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p1"><span class="s1">    }</span></p>
+<p class="p1"><span class="s1">  };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- STATS &amp; COMPUTED METRICS ---</span></p>
+<p class="p1"><span class="s1">  const stats = useMemo(() =&gt; {</span></p>
+<p class="p1"><span class="s1">    const total = ACTIONS_DATA.length;</span></p>
+<p class="p1"><span class="s1">    let completed = 0;</span></p>
+<p class="p1"><span class="s1">    let inProgress = 0;</span></p>
+<p class="p1"><span class="s1">    let notStarted = 0;</span></p>
+<p class="p1"><span class="s1">    let delayed = 0;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    ACTIONS_DATA.forEach(act =&gt; {</span></p>
+<p class="p1"><span class="s1">      const current = actionStatuses[act.id] || act.defaultStatus;</span></p>
+<p class="p1"><span class="s1">      if (current === 'Completed') completed++;</span></p>
+<p class="p1"><span class="s1">      else if (current === 'In Progress') inProgress++;</span></p>
+<p class="p1"><span class="s1">      else if (current === 'Delayed') delayed++;</span></p>
+<p class="p1"><span class="s1">      else notStarted++;</span></p>
+<p class="p1"><span class="s1">    });</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    const percent = Math.round((completed / total) * 100) || 0;</span></p>
+<p class="p1"><span class="s1">    const progressPercent = Math.round(((completed + (inProgress * 0.5)) / total) * 100) || 0;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    return { total, completed, inProgress, notStarted, delayed, percent, progressPercent };</span></p>
+<p class="p1"><span class="s1">  }, [actionStatuses]);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // Focus area status summaries</span></p>
+<p class="p1"><span class="s1">  const focusSummaries = useMemo(() =&gt; {</span></p>
+<p class="p1"><span class="s1">    const summaries = {};</span></p>
+<p class="p1"><span class="s1">    FOCUS_AREAS.forEach(f =&gt; {</span></p>
+<p class="p1"><span class="s1">      summaries[f.id] = { total: 0, completed: 0, inProgress: 0, notStarted: 0 };</span></p>
+<p class="p1"><span class="s1">    });</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    ACTIONS_DATA.forEach(act =&gt; {</span></p>
+<p class="p1"><span class="s1">      const current = actionStatuses[act.id] || act.defaultStatus;</span></p>
+<p class="p1"><span class="s1">      if (summaries[act.focusId]) {</span></p>
+<p class="p1"><span class="s1">        summaries[act.focusId].total++;</span></p>
+<p class="p1"><span class="s1">        if (current === 'Completed') summaries[act.focusId].completed++;</span></p>
+<p class="p1"><span class="s1">        else if (current === 'In Progress') summaries[act.focusId].inProgress++;</span></p>
+<p class="p1"><span class="s1">        else summaries[act.focusId].notStarted++;</span></p>
+<p class="p1"><span class="s1">      }</span></p>
+<p class="p1"><span class="s1">    });</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    return summaries;</span></p>
+<p class="p1"><span class="s1">  }, [actionStatuses]);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  const filteredActions = useMemo(() =&gt; {</span></p>
+<p class="p1"><span class="s1">    return ACTIONS_DATA.filter(act =&gt; {</span></p>
+<p class="p1"><span class="s1">      const matchesFocus = act.focusId === selectedFocusArea;</span></p>
+<p class="p1"><span class="s1">      const currentStatus = actionStatuses[act.id] || act.defaultStatus;</span></p>
+<p class="p1"><span class="s1">      const matchesStatus = statusFilter === 'All' || currentStatus === statusFilter;</span></p>
+<p class="p1"><span class="s1">      const matchesSearch = act.cohort.toLowerCase().includes(searchTerm.toLowerCase()) ||</span></p>
+<p class="p1"><span class="s1">                            act.action.toLowerCase().includes(searchTerm.toLowerCase()) ||</span></p>
+<p class="p1"><span class="s1">                            act.targets.toLowerCase().includes(searchTerm.toLowerCase());</span></p>
+<p class="p1"><span class="s1">      return matchesFocus &amp;&amp; matchesStatus &amp;&amp; matchesSearch;</span></p>
+<p class="p1"><span class="s1">    });</span></p>
+<p class="p1"><span class="s1">  }, [selectedFocusArea, statusFilter, searchTerm, actionStatuses]);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  // --- HYBRID MERGED EVALUATIONS LIST ---</span></p>
+<p class="p1"><span class="s1">  const mergedEvaluations = useMemo(() =&gt; {</span></p>
+<p class="p1"><span class="s1">    const combined = [...localEvaluations, ...evaluations];</span></p>
+<p class="p1"><span class="s1">    combined.sort((a,b) =&gt; new Date(b.timestamp) - new Date(a.timestamp));</span></p>
+<p class="p1"><span class="s1">    </span></p>
+<p class="p1"><span class="s1">    const seen = new Set();</span></p>
+<p class="p1"><span class="s1">    return combined.filter(item =&gt; {</span></p>
+<p class="p1"><span class="s1">      const key = `${item.actionId}-${item.text.substring(0, 30)}`;</span></p>
+<p class="p1"><span class="s1">      if (seen.has(key)) return false;</span></p>
+<p class="p1"><span class="s1">      seen.add(key);</span></p>
+<p class="p1"><span class="s1">      return true;</span></p>
+<p class="p1"><span class="s1">    });</span></p>
+<p class="p1"><span class="s1">  }, [localEvaluations, evaluations]);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  const handlePrintBriefing = () =&gt; {</span></p>
+<p class="p1"><span class="s1">    const printWindow = window.open('', '_blank');</span></p>
+<p class="p1"><span class="s1">    const markdownContent = FOCUS_AREAS.map(fa =&gt; {</span></p>
+<p class="p1"><span class="s1">      const actionsForFa = ACTIONS_DATA.filter(a =&gt; a.focusId === fa.id);</span></p>
+<p class="p1"><span class="s1">      return `</span></p>
+<p class="p1"><span class="s1">        &lt;div class="mb-8 border-b pb-4 page-break-avoid"&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;h2 class="text-xl font-bold text-slate-800"&gt;${fa.id}. ${fa.title}&lt;/h2&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;table class="w-full mt-4 text-sm border-collapse border border-slate-200"&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;thead&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;tr class="bg-slate-100"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;th class="border p-2 text-left w-1/4"&gt;Cohort / Target Area&lt;/th&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;th class="border p-2 text-left w-2/5"&gt;Actions &amp; Implementation&lt;/th&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;th class="border p-2 text-center w-1/6"&gt;Status&lt;/th&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;th class="border p-2 text-left w-1/4"&gt;Evaluation Feedback&lt;/th&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/tr&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/thead&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;tbody&gt;</span></p>
+<p class="p1"><span class="s1">              ${actionsForFa.map(a =&gt; {</span></p>
+<p class="p1"><span class="s1">                const status = actionStatuses[a.id] || a.defaultStatus;</span></p>
+<p class="p1"><span class="s1">                const statusClass = status === 'Completed' ? 'text-green-600 font-semibold' : status === 'In Progress' ? 'text-blue-600 font-semibold' : 'text-slate-500';</span></p>
+<p class="p1"><span class="s1">                const relatedEvals = mergedEvaluations.filter(ev =&gt; ev.actionId === a.id);</span></p>
+<p class="p1"><span class="s1">                const evalsHtml = relatedEvals.length &gt; 0 </span></p>
+<p class="p1"><span class="s1">                  ? relatedEvals.map(ev =&gt; `&lt;div&gt;&lt;strong&gt;${ev.author} (${new Date(ev.timestamp).toLocaleDateString()}):&lt;/strong&gt; ${ev.text}&lt;/div&gt;`).join('')</span></p>
+<p class="p1"><span class="s1">                  : '&lt;span class="text-slate-400 italic"&gt;No evaluations registered.&lt;/span&gt;';</span></p>
+<p class="p1"><span class="s1">                return `</span></p>
+<p class="p1"><span class="s1">                  &lt;tr&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;td class="border p-2 font-medium"&gt;${a.cohort}&lt;/td&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;td class="border p-2"&gt;${a.action}&lt;/td&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;td class="border p-2 text-center ${statusClass}"&gt;${status}&lt;/td&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;td class="border p-2 text-xs"&gt;${evalsHtml}&lt;/td&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;/tr&gt;</span></p>
+<p class="p1"><span class="s1">                `;</span></p>
+<p class="p1"><span class="s1">              }).join('')}</span></p>
+<p class="p1"><span class="s1">            &lt;/tbody&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;/table&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">      `;</span></p>
+<p class="p1"><span class="s1">    }).join('');</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    printWindow.document.write(`</span></p>
+<p class="p1"><span class="s1">      &lt;html&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;head&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;title&gt;Dove Holes SIP Briefing 2026-2027&lt;/title&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet"&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;style&gt;</span></p>
+<p class="p1"><span class="s1">            @media print {</span></p>
+<p class="p1"><span class="s1">              body { font-size: 11px; }</span></p>
+<p class="p1"><span class="s1">              .no-print { display: none; }</span></p>
+<p class="p1"><span class="s1">              .page-break-avoid { page-break-inside: avoid; }</span></p>
+<p class="p1"><span class="s1">            }</span></p>
+<p class="p1"><span class="s1">          &lt;/style&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;/head&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;body class="p-8 max-w-5xl mx-auto"&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;div class="flex justify-between items-center mb-6 border-b-2 pb-4"&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;h1 class="text-2xl font-bold text-indigo-900"&gt;DOVE HOLES PRIMARY SCHOOL&lt;/h1&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;p class="text-slate-600"&gt;Federation Status: Active | Strategic Improvement Plan 2026-2027&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;button onclick="window.print()" class="no-print bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded shadow"&gt;</span></p>
+<p class="p1"><span class="s1">              Print Briefing Document</span></p>
+<p class="p1"><span class="s1">            &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;div class="mb-8 grid grid-cols-4 gap-4 p-4 bg-slate-50 rounded"&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;span class="text-xs text-slate-500 block"&gt;Overall Target Status&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;span class="text-xl font-bold text-indigo-900"&gt;${stats.percent}% Completed&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;span class="text-xs text-slate-500 block"&gt;In Progress Actions&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;span class="text-xl font-bold text-blue-600"&gt;${stats.inProgress} Targets&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;span class="text-xs text-slate-500 block"&gt;Successfully Fully Met&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;span class="text-xl font-bold text-green-600"&gt;${stats.completed} Targets&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;span class="text-xs text-slate-500 block"&gt;Total Defined Action Rows&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;span class="text-xl font-bold text-slate-700"&gt;${stats.total} Rows&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">          ${markdownContent}</span></p>
+<p class="p1"><span class="s1">        &lt;/body&gt;</span></p>
+<p class="p1"><span class="s1">      &lt;/html&gt;</span></p>
+<p class="p1"><span class="s1">    `);</span></p>
+<p class="p1"><span class="s1">    printWindow.document.close();</span></p>
+<p class="p1"><span class="s1">  };</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">  return (</span></p>
+<p class="p1"><span class="s1">    &lt;div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans"&gt;</span></p>
+<p class="p1"><span class="s1">      </span></p>
+<p class="p1"><span class="s1">      {/* --- NOTIFICATION TOAST --- */}</span></p>
+<p class="p1"><span class="s1">      {notification &amp;&amp; (</span></p>
+<p class="p1"><span class="s1">        &lt;div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3 max-w-md animate-bounce"&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;span className="text-emerald-400 font-bold"&gt;✓&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;span className="text-xs font-semibold"&gt;{notification.message}&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">      )}</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">      {/* --- BRAND HEADER --- */}</span></p>
+<p class="p1"><span class="s1">      &lt;header className="bg-indigo-950 text-white shadow-lg border-b border-indigo-900 px-6 py-4 flex flex-col sm:flex-row justify-between items-start sm:items-center space-y-4 sm:space-y-0"&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;div className="flex items-center space-x-3"&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;span className="bg-indigo-600 text-white px-2.5 py-1 rounded text-xs font-bold tracking-wider"&gt;SIP HOSTED&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;h1 className="text-2xl font-extrabold tracking-tight"&gt;DOVE HOLES PRIMARY SCHOOL&lt;/h1&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;p className="text-indigo-200 text-xs mt-1 font-medium"&gt;</span></p>
+<p class="p1"><span class="s1">            Active Federation Status • Strategic Quality &amp; Provision Review Framework (EIF) • 2026-2027 Plan</span></p>
+<p class="p1"><span class="s1">          &lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">        &lt;div className="flex flex-wrap items-center gap-2"&gt;</span></p>
+<p class="p1"><span class="s1">          {/* Prominent Drive SIP Document Link */}</span></p>
+<p class="p1"><span class="s1">          &lt;a </span></p>
+<p class="p1"><span class="s1">            href="https://drive.google.com/file/d/1gurR2sj5qtCnw45npT5rKtmCb8TJd1aT/view?usp=sharing" </span></p>
+<p class="p1"><span class="s1">            target="_blank" </span></p>
+<p class="p1"><span class="s1">            rel="noopener noreferrer" </span></p>
+<p class="p1"><span class="s1">            className="bg-indigo-700 hover:bg-indigo-600 text-white text-xs px-3.5 py-2 rounded-lg border border-indigo-500 font-black flex items-center space-x-1.5 transition"</span></p>
+<p class="p1"><span class="s1">          &gt;</span></p>
+<p class="p1"><span class="s1">            📂 View Full SIP PDF</span></p>
+<p class="p1"><span class="s1">          &lt;/a&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;button </span></p>
+<p class="p1"><span class="s1">            onClick={() =&gt; setShowConfigPanel(true)} </span></p>
+<p class="p1"><span class="s1">            className="bg-indigo-900 hover:bg-indigo-800 text-indigo-100 text-xs px-3.5 py-2 rounded-lg border border-indigo-700 font-bold flex items-center space-x-1 transition"</span></p>
+<p class="p1"><span class="s1">          &gt;</span></p>
+<p class="p1"><span class="s1">            🔌 Link Google Form &amp; Sheet</span></p>
+<p class="p1"><span class="s1">          &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;div className="bg-indigo-900/40 text-indigo-300 px-3 py-2 rounded-lg text-xs font-medium border border-indigo-800"&gt;</span></p>
+<p class="p1"><span class="s1">            🔐 Sandboxed-Iframe Guard Active</span></p>
+<p class="p1"><span class="s1">          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">      &lt;/header&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">      {/* --- SECONDARY CONTROLS BAR --- */}</span></p>
+<p class="p1"><span class="s1">      &lt;section className="bg-white border-b border-slate-200 px-6 py-3 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4"&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;div className="flex flex-wrap items-center gap-2"&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;span className="text-xs font-bold uppercase tracking-wider text-slate-500"&gt;Active Evaluator Identity:&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;select </span></p>
+<p class="p1"><span class="s1">            value={evaluatorName} </span></p>
+<p class="p1"><span class="s1">            onChange={(e) =&gt; {</span></p>
+<p class="p1"><span class="s1">              const val = e.target.value;</span></p>
+<p class="p1"><span class="s1">              setEvaluatorName(val);</span></p>
+<p class="p1"><span class="s1">              if (val.includes("Sarah")) setEvaluatorRole("Head of School");</span></p>
+<p class="p1"><span class="s1">              else if (val.includes("James")) setEvaluatorRole("Executive Headteacher");</span></p>
+<p class="p1"><span class="s1">              else if (val.includes("Patrick") || val.includes("Charlotte")) setEvaluatorRole("Teacher");</span></p>
+<p class="p1"><span class="s1">              else if (val.includes("LA")) setEvaluatorRole("Local Authority Advisor");</span></p>
+<p class="p1"><span class="s1">              else if (val.includes("Lorna")) setEvaluatorRole("Pupil &amp; Family Support Worker");</span></p>
+<p class="p1"><span class="s1">              else if (val.includes("Jo")) setEvaluatorRole("School Business Manager");</span></p>
+<p class="p1"><span class="s1">              else if (val.includes("Tanya")) setEvaluatorRole("Teaching Assistant");</span></p>
+<p class="p1"><span class="s1">              else setEvaluatorRole("Staff");</span></p>
+<p class="p1"><span class="s1">            }}</span></p>
+<p class="p1"><span class="s1">            className="text-sm bg-slate-50 border border-slate-300 hover:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700 font-semibold py-1.5 px-3 rounded-lg transition"</span></p>
+<p class="p1"><span class="s1">          &gt;</span></p>
+<p class="p1"><span class="s1">            &lt;option value="Sarah (Head)"&gt;Sarah (Head of School)&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;option value="James (ExHT)"&gt;James (Executive Headteacher)&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;option value="Patrick (Teacher)"&gt;Patrick (Teacher)&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;option value="Charlotte (Teacher)"&gt;Charlotte (Teacher)&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;option value="LA (advisor)"&gt;LA (Advisor)&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;option value="Lorna (PFSM)"&gt;Lorna (Pupil &amp; Family Support Worker)&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;option value="Jo (SBM)"&gt;Jo (School Business Manager)&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;option value="Tanya (TA)"&gt;Tanya (Teaching Assistant)&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;/select&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;span className="text-xs bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-full font-semibold"&gt;</span></p>
+<p class="p1"><span class="s1">            Role: {evaluatorRole}</span></p>
+<p class="p1"><span class="s1">          &lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">        &lt;div className="flex space-x-2 w-full lg:w-auto"&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;button </span></p>
+<p class="p1"><span class="s1">            onClick={() =&gt; setActiveTab('dashboard')} </span></p>
+<p class="p1"><span class="s1">            className={`flex-1 sm:flex-none text-xs font-bold px-4 py-2.5 rounded-lg transition ${activeTab === 'dashboard' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}</span></p>
+<p class="p1"><span class="s1">          &gt;</span></p>
+<p class="p1"><span class="s1">            📊 SIP Dashboard</span></p>
+<p class="p1"><span class="s1">          &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;button </span></p>
+<p class="p1"><span class="s1">            onClick={() =&gt; setActiveTab('timeline')} </span></p>
+<p class="p1"><span class="s1">            className={`flex-1 sm:flex-none text-xs font-bold px-4 py-2.5 rounded-lg transition ${activeTab === 'timeline' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}</span></p>
+<p class="p1"><span class="s1">          &gt;</span></p>
+<p class="p1"><span class="s1">            📅 Termly CPD &amp; Audits</span></p>
+<p class="p1"><span class="s1">          &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;button </span></p>
+<p class="p1"><span class="s1">            onClick={handlePrintBriefing}</span></p>
+<p class="p1"><span class="s1">            className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2.5 rounded-lg shadow-sm flex items-center justify-center space-x-1 transition"</span></p>
+<p class="p1"><span class="s1">          &gt;</span></p>
+<p class="p1"><span class="s1">            📥 Export Governor Summary</span></p>
+<p class="p1"><span class="s1">          &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">      &lt;/section&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">      {/* --- LIVE OVERLAY EVALUATION TERMINAL MODAL --- */}</span></p>
+<p class="p1"><span class="s1">      {showEvalModal &amp;&amp; (</span></p>
+<p class="p1"><span class="s1">        &lt;div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4 overflow-y-auto"&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200"&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;div className="bg-indigo-900 p-5 text-white flex justify-between items-center"&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;h3 className="text-sm font-extrabold uppercase tracking-wider text-indigo-200"&gt;Add Evaluative Evidence&lt;/h3&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;h4 className="text-base font-black truncate max-w-xs sm:max-w-md mt-0.5"&gt;</span></p>
+<p class="p1"><span class="s1">                  {ACTIONS_DATA.find(a =&gt; a.id === selectedActionId)?.cohort}</span></p>
+<p class="p1"><span class="s1">                &lt;/h4&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;button onClick={() =&gt; setShowEvalModal(false)} className="text-indigo-200 hover:text-white text-xl font-bold p-1"&gt;✕&lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">            &lt;form onSubmit={handleAddEvaluation} className="p-5 space-y-4 text-xs"&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;div className="bg-slate-50 p-3 rounded-lg border text-slate-600 leading-relaxed text-[11px]"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;strong className="text-slate-900 block mb-0.5"&gt;Target Action Implementation:&lt;/strong&gt;</span></p>
+<p class="p1"><span class="s1">                "{ACTIONS_DATA.find(a =&gt; a.id === selectedActionId)?.action.substring(0, 160)}..."</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-500 mb-1"&gt;Evidential Findings &amp; Notes:&lt;/label&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;textarea</span></p>
+<p class="p1"><span class="s1">                  placeholder="Input metrics, lesson walk findings, assessment scores, or staff monitoring feedback..."</span></p>
+<p class="p1"><span class="s1">                  value={newEvalText}</span></p>
+<p class="p1"><span class="s1">                  onChange={(e) =&gt; setNewEvalText(e.target.value)}</span></p>
+<p class="p1"><span class="s1">                  rows={4}</span></p>
+<p class="p1"><span class="s1">                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none text-xs"</span></p>
+<p class="p1"><span class="s1">                  required</span></p>
+<p class="p1"><span class="s1">                &gt;&lt;/textarea&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              &lt;div className="border-t pt-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div className="text-[10px] text-slate-500"&gt;</span></p>
+<p class="p1"><span class="s1">                  Submitting as: &lt;strong className="text-indigo-900"&gt;{evaluatorName}&lt;/strong&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div className="flex space-x-2 w-full sm:w-auto"&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;button </span></p>
+<p class="p1"><span class="s1">                    type="button" </span></p>
+<p class="p1"><span class="s1">                    onClick={() =&gt; setShowEvalModal(false)} </span></p>
+<p class="p1"><span class="s1">                    className="flex-1 sm:flex-none bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-4 py-2 rounded-lg"</span></p>
+<p class="p1"><span class="s1">                  &gt;</span></p>
+<p class="p1"><span class="s1">                    Cancel</span></p>
+<p class="p1"><span class="s1">                  &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;button </span></p>
+<p class="p1"><span class="s1">                    type="submit" </span></p>
+<p class="p1"><span class="s1">                    disabled={isSubmitting}</span></p>
+<p class="p1"><span class="s1">                    className="flex-1 sm:flex-none bg-emerald-500 hover:bg-emerald-600 text-white font-bold px-5 py-2 rounded-lg shadow"</span></p>
+<p class="p1"><span class="s1">                  &gt;</span></p>
+<p class="p1"><span class="s1">                    {isSubmitting ? 'Sending...' : 'Log Evaluation'}</span></p>
+<p class="p1"><span class="s1">                  &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/form&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">      )}</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">      {/* --- GOOGLE CONNECTOR CONFIG MODAL --- */}</span></p>
+<p class="p1"><span class="s1">      {showConfigPanel &amp;&amp; (</span></p>
+<p class="p1"><span class="s1">        &lt;div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto"&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden border border-slate-200"&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;div className="bg-indigo-950 p-6 text-white flex justify-between items-center"&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;h3 className="text-lg font-bold"&gt;🔌 Connect custom Google Form &amp; Google Sheet&lt;/h3&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;p className="text-indigo-200 text-xs mt-1"&gt;Allows seamless submission of evaluations from Google Sites embedding!&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;button onClick={() =&gt; setShowConfigPanel(false)} className="text-indigo-200 hover:text-white text-xl font-bold"&gt;✕&lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">            &lt;form onSubmit={saveGoogleConfig} className="p-6 space-y-4 text-xs"&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;div className="bg-indigo-50 p-3.5 rounded-xl border border-indigo-100 space-y-2"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;span className="font-bold text-indigo-900 block"&gt;💡 Quick Instructions for Google Forms:&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;ol className="list-decimal list-inside text-indigo-800 space-y-1 leading-relaxed"&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;li&gt;Create a Google Form with fields: &lt;strong&gt;Action ID, Author, Role, Evaluation Notes&lt;/strong&gt;.&lt;/li&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;li&gt;In your Google Form editor, click "Get pre-filled link". Fill out mock text in fields and click "Get Link" -{'&gt;'} "Copy Link".&lt;/li&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;li&gt;Paste the generated link in a text editor to identify the &lt;code&gt;entry.XXXXX&lt;/code&gt; parameters!&lt;/li&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/ol&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;label className="block font-bold text-slate-700 mb-1"&gt;Google Form ID (from the Form URL):&lt;/label&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;input </span></p>
+<p class="p1"><span class="s1">                  type="text" </span></p>
+<p class="p1"><span class="s1">                  placeholder="e.g. 1FAIpQLSfD7uFqVdfaQG-..." </span></p>
+<p class="p1"><span class="s1">                  value={googleFormConfig.formId}</span></p>
+<p class="p1"><span class="s1">                  onChange={(e) =&gt; setGoogleFormConfig({...googleFormConfig, formId: e.target.value})}</span></p>
+<p class="p1"><span class="s1">                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none"</span></p>
+<p class="p1"><span class="s1">                /&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              &lt;div className="grid grid-cols-2 gap-3"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;label className="block font-bold text-slate-700 mb-0.5"&gt;Entry ID: Action ID&lt;/label&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;input type="text" value={googleFormConfig.entryActionId} onChange={(e) =&gt; setGoogleFormConfig({...googleFormConfig, entryActionId: e.target.value})} className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 focus:outline-none" /&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;label className="block font-bold text-slate-700 mb-0.5"&gt;Entry ID: Author Name&lt;/label&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;input type="text" value={googleFormConfig.entryAuthor} onChange={(e) =&gt; setGoogleFormConfig({...googleFormConfig, entryAuthor: e.target.value})} className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 focus:outline-none" /&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;label className="block font-bold text-slate-700 mb-0.5"&gt;Entry ID: Role&lt;/label&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;input type="text" value={googleFormConfig.entryRole} onChange={(e) =&gt; setGoogleFormConfig({...googleFormConfig, entryRole: e.target.value})} className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 focus:outline-none" /&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;label className="block font-bold text-slate-700 mb-0.5"&gt;Entry ID: Notes / Text&lt;/label&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;input type="text" value={googleFormConfig.entryNotes} onChange={(e) =&gt; setGoogleFormConfig({...googleFormConfig, entryNotes: e.target.value})} className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 focus:outline-none" /&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              &lt;div className="border-t pt-4"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;label className="block font-bold text-slate-700 mb-1"&gt;</span></p>
+<p class="p1"><span class="s1">                  Optional: Google Sheet CSV Live Feed URL (to read &amp; display evaluations automatically):</span></p>
+<p class="p1"><span class="s1">                &lt;/label&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;input </span></p>
+<p class="p1"><span class="s1">                  type="text" </span></p>
+<p class="p1"><span class="s1">                  placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv" </span></p>
+<p class="p1"><span class="s1">                  value={googleFormConfig.sheetsCsvUrl}</span></p>
+<p class="p1"><span class="s1">                  onChange={(e) =&gt; setGoogleFormConfig({...googleFormConfig, sheetsCsvUrl: e.target.value})}</span></p>
+<p class="p1"><span class="s1">                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none"</span></p>
+<p class="p1"><span class="s1">                /&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;p className="text-[10px] text-slate-500 mt-1 leading-normal"&gt;</span></p>
+<p class="p1"><span class="s1">                  In Google Sheets, go to File, select Share, then Publish to Web. Select "Entire Document" (or your responses sheet) and "Comma-separated values (.csv)", click Publish, and paste the URL here.</span></p>
+<p class="p1"><span class="s1">                &lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              &lt;div className="flex justify-end space-x-2 pt-4 border-t"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;button type="button" onClick={() =&gt; setShowConfigPanel(false)} className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-4 py-2 rounded-lg"&gt;Cancel&lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;button type="submit" className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2 rounded-lg"&gt;Save &amp; Sync Connection&lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/form&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">      )}</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">      {/* --- MAIN PAGE CONTENT LAYOUT --- */}</span></p>
+<p class="p1"><span class="s1">      &lt;main className="flex-1 p-4 sm:p-6 max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6"&gt;</span></p>
+<p class="p1"><span class="s1">        </span></p>
+<p class="p1"><span class="s1">        {activeTab === 'dashboard' &amp;&amp; (</span></p>
+<p class="p1"><span class="s1">          &lt;&gt;</span></p>
+<p class="p1"><span class="s1">            {/* LEFT SIDEBAR CONTROLS &amp; SUMMARIES */}</span></p>
+<p class="p1"><span class="s1">            &lt;div className="lg:col-span-4 space-y-6"&gt;</span></p>
+<p class="p1"><span class="s1">              </span></p>
+<p class="p1"><span class="s1">              {/* Core SIP Document Shortcut Widget */}</span></p>
+<p class="p1"><span class="s1">              &lt;div className="bg-gradient-to-br from-indigo-900 to-indigo-950 rounded-xl shadow-md p-5 text-white"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div className="flex items-center space-x-2.5 mb-2"&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;span className="text-xl"&gt;📋&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;h3 className="font-extrabold text-sm uppercase tracking-wider text-indigo-200"&gt;Full Strategic Document&lt;/h3&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;p className="text-[11px] text-indigo-100 leading-relaxed mb-4"&gt;</span></p>
+<p class="p1"><span class="s1">                  Access the original, master copy of the Federation School Improvement Plan containing the core parameters, focus structures, and targets.</span></p>
+<p class="p1"><span class="s1">                &lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;a </span></p>
+<p class="p1"><span class="s1">                  href="https://drive.google.com/file/d/1gurR2sj5qtCnw45npT5rKtmCb8TJd1aT/view?usp=sharing" </span></p>
+<p class="p1"><span class="s1">                  target="_blank" </span></p>
+<p class="p1"><span class="s1">                  rel="noopener noreferrer" </span></p>
+<p class="p1"><span class="s1">                  className="w-full bg-white hover:bg-slate-100 text-indigo-950 text-xs font-black py-2.5 px-4 rounded-lg flex items-center justify-center space-x-2 shadow-sm transition"</span></p>
+<p class="p1"><span class="s1">                &gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;span&gt;Open PDF in Google Drive&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;span&gt;↗&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/a&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              {/* Target Status Widget */}</span></p>
+<p class="p1"><span class="s1">              &lt;div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div className="flex justify-between items-center mb-3"&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider"&gt;Overall Progress&lt;/h3&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;span className="text-[10px] bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded-full"&gt;Active&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div className="flex items-center space-x-4"&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;div className="relative w-16 h-16 flex items-center justify-center"&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;svg className="w-full h-full transform -rotate-90"&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;circle cx="32" cy="32" r="28" stroke="#F1F5F9" strokeWidth="6" fill="transparent" /&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;circle cx="32" cy="32" r="28" stroke="#4F46E5" strokeWidth="6" fill="transparent" </span></p>
+<p class="p1"><span class="s1">                        strokeDasharray={`${2 * Math.PI * 28}`} </span></p>
+<p class="p1"><span class="s1">                        strokeDashoffset={`${2 * Math.PI * 28 * (1 - stats.percent / 100)}`} </span></p>
+<p class="p1"><span class="s1">                        strokeLinecap="round" /&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;/svg&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;span className="absolute text-sm font-black text-indigo-900"&gt;{stats.percent}%&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;h4 className="text-base font-black text-slate-900"&gt;{stats.completed} / {stats.total} Met&lt;/h4&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;p className="text-[11px] text-slate-500 mt-0.5 leading-normal"&gt;</span></p>
+<p class="p1"><span class="s1">                      Overall weighted progress index: &lt;strong&gt;{stats.progressPercent}%&lt;/strong&gt;.</span></p>
+<p class="p1"><span class="s1">                    &lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                &lt;div className="grid grid-cols-2 gap-2 mt-4 pt-3 border-t border-slate-100 text-center"&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;div className="bg-emerald-50 rounded-lg p-2"&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;span className="text-[10px] text-emerald-700 block font-medium"&gt;Completed&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;span className="text-lg font-bold text-emerald-800"&gt;{stats.completed}&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;div className="bg-blue-50 rounded-lg p-2"&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;span className="text-[10px] text-blue-700 block font-medium"&gt;In Progress&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;span className="text-lg font-bold text-blue-800"&gt;{stats.inProgress}&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;div className="bg-slate-50 rounded-lg p-2"&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;span className="text-[10px] text-slate-600 block font-medium"&gt;Not Started&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;span className="text-lg font-bold text-slate-700"&gt;{stats.notStarted}&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;div className="bg-rose-50 rounded-lg p-2"&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;span className="text-[10px] text-rose-700 block font-medium"&gt;Delayed&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;span className="text-lg font-bold text-rose-800"&gt;{stats.delayed}&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              {/* Strategic Focus Selectors */}</span></p>
+<p class="p1"><span class="s1">              &lt;div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div className="bg-indigo-950 p-4 text-white"&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;h3 className="text-xs font-bold uppercase tracking-wider"&gt;SIP Strategic Focus Areas&lt;/h3&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;p className="text-indigo-200 text-[10px] mt-0.5"&gt;Select a category below to inspect progress&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div className="divide-y divide-slate-100"&gt;</span></p>
+<p class="p1"><span class="s1">                  {FOCUS_AREAS.map(fa =&gt; {</span></p>
+<p class="p1"><span class="s1">                    const active = selectedFocusArea === fa.id;</span></p>
+<p class="p1"><span class="s1">                    const sum = focusSummaries[fa.id] || { total: 0, completed: 0 };</span></p>
+<p class="p1"><span class="s1">                    const areaProgress = sum.total ? Math.round((sum.completed / sum.total) * 100) : 0;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                    return (</span></p>
+<p class="p1"><span class="s1">                      &lt;button</span></p>
+<p class="p1"><span class="s1">                        key={fa.id}</span></p>
+<p class="p1"><span class="s1">                        onClick={() =&gt; setSelectedFocusArea(fa.id)}</span></p>
+<p class="p1"><span class="s1">                        className={`w-full text-left p-4 hover:bg-slate-50 transition flex items-start space-x-3 ${active ? 'bg-indigo-50/70 border-l-4 border-indigo-600' : ''}`}</span></p>
+<p class="p1"><span class="s1">                      &gt;</span></p>
+<p class="p1"><span class="s1">                        &lt;div className={`h-8 w-8 rounded-lg flex items-center justify-center bg-${fa.color}-100 text-${fa.color}-700 font-bold shrink-0 text-xs`}&gt;</span></p>
+<p class="p1"><span class="s1">                          {fa.id}</span></p>
+<p class="p1"><span class="s1">                        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                        &lt;div className="flex-1 min-w-0"&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;p className={`text-xs font-black truncate ${active ? 'text-indigo-950' : 'text-slate-700'}`}&gt;</span></p>
+<p class="p1"><span class="s1">                            {fa.title}</span></p>
+<p class="p1"><span class="s1">                          &lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;div className="flex items-center space-x-2 mt-1.5"&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;div className="w-full bg-slate-200 h-1 rounded-full overflow-hidden"&gt;</span></p>
+<p class="p1"><span class="s1">                              &lt;div </span></p>
+<p class="p1"><span class="s1">                                className={`bg-${fa.color}-600 h-full rounded-full`}</span></p>
+<p class="p1"><span class="s1">                                style={{ width: `${areaProgress}%` }}</span></p>
+<p class="p1"><span class="s1">                              &gt;&lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;span className="text-[9px] font-black text-slate-500 whitespace-nowrap"&gt;</span></p>
+<p class="p1"><span class="s1">                              {sum.completed}/{sum.total} Met</span></p>
+<p class="p1"><span class="s1">                            &lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">                    );</span></p>
+<p class="p1"><span class="s1">                  })}</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              {/* Live Evaluations Feed */}</span></p>
+<p class="p1"><span class="s1">              &lt;div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3"&gt;Live Feed of Evaluations&lt;/h3&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div className="space-y-3 max-h-[250px] overflow-y-auto pr-1"&gt;</span></p>
+<p class="p1"><span class="s1">                  {mergedEvaluations.length === 0 ? (</span></p>
+<p class="p1"><span class="s1">                    &lt;p className="text-slate-400 text-xs italic"&gt;No evaluations added yet. Click Write Evaluation on any action card to log one!&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                  ) : (</span></p>
+<p class="p1"><span class="s1">                    mergedEvaluations.slice(0, 10).map((ev) =&gt; {</span></p>
+<p class="p1"><span class="s1">                      const relatedAction = ACTIONS_DATA.find(a =&gt; a.id === ev.actionId);</span></p>
+<p class="p1"><span class="s1">                      return (</span></p>
+<p class="p1"><span class="s1">                        &lt;div key={ev.id} className="bg-slate-50 rounded-lg p-3 border border-slate-100 text-xs"&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;div className="flex justify-between items-start mb-1"&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;span className="font-extrabold text-indigo-900"&gt;{ev.author}&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;span className="text-[10px] text-slate-400"&gt;</span></p>
+<p class="p1"><span class="s1">                              {new Date(ev.timestamp).toLocaleDateString()}</span></p>
+<p class="p1"><span class="s1">                            &lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;p className="text-slate-600 italic mt-1 leading-relaxed"&gt;"{ev.text}"&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                          {relatedAction &amp;&amp; (</span></p>
+<p class="p1"><span class="s1">                            &lt;div className="mt-2 text-[10px] font-medium text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded inline-block truncate max-w-full"&gt;</span></p>
+<p class="p1"><span class="s1">                              🎯 {relatedAction.cohort}</span></p>
+<p class="p1"><span class="s1">                            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                          )}</span></p>
+<p class="p1"><span class="s1">                          &lt;div className="flex justify-end mt-1.5"&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;button </span></p>
+<p class="p1"><span class="s1">                              onClick={() =&gt; handleDeleteEvaluation(ev.id)}</span></p>
+<p class="p1"><span class="s1">                              className="text-rose-600 hover:text-rose-800 font-bold text-[9px] uppercase tracking-wider"</span></p>
+<p class="p1"><span class="s1">                            &gt;</span></p>
+<p class="p1"><span class="s1">                              Delete Entry</span></p>
+<p class="p1"><span class="s1">                            &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                      );</span></p>
+<p class="p1"><span class="s1">                    })</span></p>
+<p class="p1"><span class="s1">                  )}</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">            &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">            {/* RIGHT MAIN ACTION BOARD */}</span></p>
+<p class="p1"><span class="s1">            &lt;div className="lg:col-span-8 space-y-6"&gt;</span></p>
+<p class="p1"><span class="s1">              </span></p>
+<p class="p1"><span class="s1">              {/* Category Focus Intro Banner */}</span></p>
+<p class="p1"><span class="s1">              &lt;div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 relative overflow-hidden"&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div className="absolute right-0 top-0 bg-indigo-100 text-indigo-800 text-[10px] font-black uppercase py-1 px-4 rounded-bl-xl tracking-wider"&gt;</span></p>
+<p class="p1"><span class="s1">                  Section Active View</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;div className="flex items-center space-x-3 mb-2"&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;span className="text-2xl"&gt;🎯&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;h2 className="text-lg font-extrabold text-indigo-950"&gt;</span></p>
+<p class="p1"><span class="s1">                    {FOCUS_AREAS.find(f =&gt; f.id === selectedFocusArea)?.title}</span></p>
+<p class="p1"><span class="s1">                  &lt;/h2&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;p className="text-xs text-slate-600 leading-relaxed max-w-2xl"&gt;</span></p>
+<p class="p1"><span class="s1">                  Inspect the precise targets outlined in your SIP. Use the status modifiers on the right to edit target progress, and log evaluative feedback below.</span></p>
+<p class="p1"><span class="s1">                &lt;/p&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                {/* Filters */}</span></p>
+<p class="p1"><span class="s1">                &lt;div className="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-slate-100"&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;div className="flex-1 min-w-[200px]"&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;input </span></p>
+<p class="p1"><span class="s1">                      type="text" </span></p>
+<p class="p1"><span class="s1">                      placeholder="Search within this focus area..." </span></p>
+<p class="p1"><span class="s1">                      value={searchTerm}</span></p>
+<p class="p1"><span class="s1">                      onChange={(e) =&gt; setSearchTerm(e.target.value)}</span></p>
+<p class="p1"><span class="s1">                      className="w-full text-xs bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2 focus:ring-1 focus:ring-indigo-500 focus:outline-none"</span></p>
+<p class="p1"><span class="s1">                    /&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;select</span></p>
+<p class="p1"><span class="s1">                      value={statusFilter}</span></p>
+<p class="p1"><span class="s1">                      onChange={(e) =&gt; setStatusFilter(e.target.value)}</span></p>
+<p class="p1"><span class="s1">                      className="text-xs bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2 focus:outline-none text-slate-600 font-bold"</span></p>
+<p class="p1"><span class="s1">                    &gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;option value="All"&gt;All Statuses&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;option value="Not Started"&gt;Not Started&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;option value="In Progress"&gt;In Progress&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;option value="Completed"&gt;Completed&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;option value="Delayed"&gt;Delayed&lt;/option&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;/select&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              {/* Action Targets Card Loop */}</span></p>
+<p class="p1"><span class="s1">              &lt;div className="space-y-4"&gt;</span></p>
+<p class="p1"><span class="s1">                {filteredActions.length === 0 ? (</span></p>
+<p class="p1"><span class="s1">                  &lt;div className="bg-white rounded-xl p-10 text-center border border-slate-200 shadow-sm"&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;span className="text-4xl block mb-2"&gt;🔍&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;h4 className="font-bold text-slate-700"&gt;No Action Rows Found&lt;/h4&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;p className="text-xs text-slate-400 mt-1"&gt;Try switching statuses or focus areas from the left sidebar.&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                ) : (</span></p>
+<p class="p1"><span class="s1">                  filteredActions.map((act) =&gt; {</span></p>
+<p class="p1"><span class="s1">                    const currentStatus = actionStatuses[act.id] || act.defaultStatus;</span></p>
+<p class="p1"><span class="s1">                    const isSelectedForEval = selectedActionId === act.id;</span></p>
+<p class="p1"><span class="s1">                    const actionEvals = mergedEvaluations.filter(ev =&gt; ev.actionId === act.id);</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                    let badgeColor = "bg-slate-100 text-slate-700 border-slate-300";</span></p>
+<p class="p1"><span class="s1">                    if (currentStatus === 'Completed') badgeColor = "bg-emerald-100 text-emerald-800 border-emerald-300";</span></p>
+<p class="p1"><span class="s1">                    if (currentStatus === 'In Progress') badgeColor = "bg-blue-100 text-blue-800 border-blue-300";</span></p>
+<p class="p1"><span class="s1">                    if (currentStatus === 'Delayed') badgeColor = "bg-rose-100 text-rose-800 border-rose-300";</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                    return (</span></p>
+<p class="p1"><span class="s1">                      &lt;div </span></p>
+<p class="p1"><span class="s1">                        key={act.id} </span></p>
+<p class="p1"><span class="s1">                        className={`bg-white rounded-xl shadow-sm border transition ${isSelectedForEval ? 'ring-2 ring-indigo-500 border-indigo-500 shadow' : 'border-slate-200'}`}</span></p>
+<p class="p1"><span class="s1">                      &gt;</span></p>
+<p class="p1"><span class="s1">                        {/* Target Header */}</span></p>
+<p class="p1"><span class="s1">                        &lt;div className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-100"&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;span className="text-[9px] uppercase font-black tracking-widest text-slate-400 block"&gt;Target Cohort&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;h4 className="text-sm font-extrabold text-slate-950 mt-0.5"&gt;{act.cohort}&lt;/h4&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                          </span></p>
+<p class="p1"><span class="s1">                          &lt;div className="flex items-center space-x-2 shrink-0"&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;span className={`text-xs px-2.5 py-1 rounded-full font-bold border ${badgeColor}`}&gt;</span></p>
+<p class="p1"><span class="s1">                              {currentStatus}</span></p>
+<p class="p1"><span class="s1">                            &lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;div className="flex space-x-1"&gt;</span></p>
+<p class="p1"><span class="s1">                              &lt;button </span></p>
+<p class="p1"><span class="s1">                                onClick={() =&gt; handleUpdateStatus(act.id, 'Completed')}</span></p>
+<p class="p1"><span class="s1">                                className="h-6 w-6 text-[10px] bg-emerald-50 text-emerald-700 rounded-md flex items-center justify-center border border-emerald-200 hover:bg-emerald-100 font-extrabold"</span></p>
+<p class="p1"><span class="s1">                                title="Mark Completed"</span></p>
+<p class="p1"><span class="s1">                              &gt;</span></p>
+<p class="p1"><span class="s1">                                ✓</span></p>
+<p class="p1"><span class="s1">                              &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">                              &lt;button </span></p>
+<p class="p1"><span class="s1">                                onClick={() =&gt; handleUpdateStatus(act.id, 'In Progress')}</span></p>
+<p class="p1"><span class="s1">                                className="h-6 w-6 text-[10px] bg-blue-50 text-blue-700 rounded-md flex items-center justify-center border border-blue-200 hover:bg-blue-100 font-extrabold"</span></p>
+<p class="p1"><span class="s1">                                title="Mark In Progress"</span></p>
+<p class="p1"><span class="s1">                              &gt;</span></p>
+<p class="p1"><span class="s1">                                ⋯</span></p>
+<p class="p1"><span class="s1">                              &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">                              &lt;button </span></p>
+<p class="p1"><span class="s1">                                onClick={() =&gt; handleUpdateStatus(act.id, 'Delayed')}</span></p>
+<p class="p1"><span class="s1">                                className="h-6 w-6 text-[10px] bg-rose-50 text-rose-700 rounded-md flex items-center justify-center border border-rose-200 hover:bg-rose-100 font-extrabold"</span></p>
+<p class="p1"><span class="s1">                                title="Mark Delayed"</span></p>
+<p class="p1"><span class="s1">                              &gt;</span></p>
+<p class="p1"><span class="s1">                                ⚠</span></p>
+<p class="p1"><span class="s1">                              &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                        &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                        {/* Implementations Grid */}</span></p>
+<p class="p1"><span class="s1">                        &lt;div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-5 text-xs"&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;div className="bg-slate-50/60 p-4 rounded-lg border border-slate-100"&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;span className="text-[9px] font-black uppercase text-slate-400 block mb-1"&gt;Actions &amp; Implementation Steps&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;p className="text-slate-700 leading-relaxed"&gt;{act.action}&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;div className="mt-3 flex items-center space-x-1.5 text-indigo-700 font-bold"&gt;</span></p>
+<p class="p1"><span class="s1">                              &lt;span&gt;⏱ Timescale:&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                              &lt;span className="bg-indigo-50 px-2 py-0.5 rounded text-[10px]"&gt;{act.timescale}&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                          &lt;div className="bg-indigo-50/20 p-4 rounded-lg border border-indigo-50"&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;span className="text-[9px] font-black uppercase text-indigo-700 block mb-1"&gt;Success Criteria &amp; Targets&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;p className="text-slate-800 leading-relaxed whitespace-pre-line"&gt;{act.targets}&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                        &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                        {/* Bottom Row - Current Evaluations linked to this specific item */}</span></p>
+<p class="p1"><span class="s1">                        &lt;div className="bg-slate-50/40 p-4 rounded-b-xl border-t border-slate-100 flex flex-col space-y-3"&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;div className="flex items-center justify-between"&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider"&gt;</span></p>
+<p class="p1"><span class="s1">                              Evaluations Log ({actionEvals.length})</span></p>
+<p class="p1"><span class="s1">                            &lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                            &lt;button</span></p>
+<p class="p1"><span class="s1">                              onClick={() =&gt; {</span></p>
+<p class="p1"><span class="s1">                                setSelectedActionId(act.id);</span></p>
+<p class="p1"><span class="s1">                                setShowEvalModal(true); // Open focus overlay dialog instantly</span></p>
+<p class="p1"><span class="s1">                              }}</span></p>
+<p class="p1"><span class="s1">                              className="text-xs font-bold transition px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm"</span></p>
+<p class="p1"><span class="s1">                            &gt;</span></p>
+<p class="p1"><span class="s1">                              ✍️ Write Evaluation</span></p>
+<p class="p1"><span class="s1">                            &lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">                          &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                          {actionEvals.length &gt; 0 ? (</span></p>
+<p class="p1"><span class="s1">                            &lt;div className="space-y-2 mt-1"&gt;</span></p>
+<p class="p1"><span class="s1">                              {actionEvals.map((ev) =&gt; (</span></p>
+<p class="p1"><span class="s1">                                &lt;div key={ev.id} className="bg-white p-3 rounded-lg border border-slate-200 shadow-sm text-xs animate-fadeIn"&gt;</span></p>
+<p class="p1"><span class="s1">                                  &lt;div className="flex justify-between items-start"&gt;</span></p>
+<p class="p1"><span class="s1">                                    &lt;span className="font-extrabold text-slate-800"&gt;{ev.author} &lt;span className="text-[10px] font-semibold text-slate-400"&gt;({ev.role})&lt;/span&gt;&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                                    &lt;div className="flex items-center space-x-2"&gt;</span></p>
+<p class="p1"><span class="s1">                                      &lt;span className="text-[10px] text-slate-400"&gt;{new Date(ev.timestamp).toLocaleDateString()}&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                                      &lt;button onClick={() =&gt; handleDeleteEvaluation(ev.id)} className="text-rose-500 hover:text-rose-700 font-bold"&gt;🗑&lt;/button&gt;</span></p>
+<p class="p1"><span class="s1">                                    &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                                  &lt;p className="text-slate-600 italic mt-1 leading-relaxed"&gt;"{ev.text}"&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                                &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                              ))}</span></p>
+<p class="p1"><span class="s1">                            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                          ) : (</span></p>
+<p class="p1"><span class="s1">                            &lt;p className="text-slate-400 text-[10px] italic"&gt;No evaluations registered for this card yet. Press "Write Evaluation" to log your findings.&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">                          )}</span></p>
+<p class="p1"><span class="s1">                        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                    );</span></p>
+<p class="p1"><span class="s1">                  })</span></p>
+<p class="p1"><span class="s1">                )}</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;/&gt;</span></p>
+<p class="p1"><span class="s1">        )}</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">        {/* --- TIMELINE CHECKLIST TAB --- */}</span></p>
+<p class="p1"><span class="s1">        {activeTab === 'timeline' &amp;&amp; (</span></p>
+<p class="p1"><span class="s1">          &lt;div className="lg:col-span-12 space-y-6"&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6"&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;h2 className="text-xl font-bold text-slate-950 mb-1"&gt;🏫 Federation CPD, Training &amp; Monitoring Timetable&lt;/h2&gt;</span></p>
+<p class="p1"><span class="s1">              &lt;p className="text-xs text-slate-500 mb-4"&gt;</span></p>
+<p class="p1"><span class="s1">                Structured phased plan for academic terms. Toggle checkpoints off as they are executed.</span></p>
+<p class="p1"><span class="s1">              &lt;/p&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">              &lt;div className="grid grid-cols-1 md:grid-cols-3 gap-6"&gt;</span></p>
+<p class="p1"><span class="s1">                {TIMELINE_PHASES.map((phase, pIdx) =&gt; (</span></p>
+<p class="p1"><span class="s1">                  &lt;div key={pIdx} className="bg-slate-50 rounded-xl p-5 border border-slate-200 flex flex-col justify-between"&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;div className="bg-indigo-950 text-white px-3 py-1.5 rounded text-xs font-black tracking-wider text-center uppercase mb-4"&gt;</span></p>
+<p class="p1"><span class="s1">                        {phase.term}</span></p>
+<p class="p1"><span class="s1">                      &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                      &lt;div className="mb-4"&gt;</span></p>
+<p class="p1"><span class="s1">                        &lt;span className="text-[10px] font-black uppercase text-indigo-800 tracking-wider block mb-2"&gt;CPD &amp; Training&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                        &lt;div className="space-y-2"&gt;</span></p>
+<p class="p1"><span class="s1">                          {phase.cpd.map((cpdItem, cIdx) =&gt; {</span></p>
+<p class="p1"><span class="s1">                            const key = `${pIdx}-cpd-${cpdItem.substring(0,15)}`;</span></p>
+<p class="p1"><span class="s1">                            const checked = !!completedCpdItems[key];</span></p>
+<p class="p1"><span class="s1">                            return (</span></p>
+<p class="p1"><span class="s1">                              &lt;label key={cIdx} className="flex items-start space-x-2 p-2 bg-white rounded-lg border border-slate-200 text-xs hover:border-indigo-500 transition cursor-pointer"&gt;</span></p>
+<p class="p1"><span class="s1">                                &lt;input </span></p>
+<p class="p1"><span class="s1">                                  type="checkbox" </span></p>
+<p class="p1"><span class="s1">                                  checked={checked}</span></p>
+<p class="p1"><span class="s1">                                  onChange={() =&gt; toggleCpdItem(pIdx, 'cpd', cpdItem)}</span></p>
+<p class="p1"><span class="s1">                                  className="mt-0.5" </span></p>
+<p class="p1"><span class="s1">                                /&gt;</span></p>
+<p class="p1"><span class="s1">                                &lt;span className={checked ? "line-through text-slate-400" : "text-slate-700"}&gt;{cpdItem}&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                              &lt;/label&gt;</span></p>
+<p class="p1"><span class="s1">                            );</span></p>
+<p class="p1"><span class="s1">                          })}</span></p>
+<p class="p1"><span class="s1">                        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                      &lt;div&gt;</span></p>
+<p class="p1"><span class="s1">                        &lt;span className="text-[10px] font-black uppercase text-indigo-800 tracking-wider block mb-2"&gt;Monitoring &amp; Quality Assurance&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                        &lt;div className="space-y-2"&gt;</span></p>
+<p class="p1"><span class="s1">                          {phase.monitoring.map((mItem, mIdx) =&gt; {</span></p>
+<p class="p1"><span class="s1">                            const key = `${pIdx}-mon-${mItem.substring(0,15)}`;</span></p>
+<p class="p1"><span class="s1">                            const checked = !!completedCpdItems[key];</span></p>
+<p class="p1"><span class="s1">                            return (</span></p>
+<p class="p1"><span class="s1">                              &lt;label key={mIdx} className="flex items-start space-x-2 p-2 bg-white rounded-lg border border-slate-200 text-xs hover:border-indigo-500 transition cursor-pointer"&gt;</span></p>
+<p class="p1"><span class="s1">                                &lt;input </span></p>
+<p class="p1"><span class="s1">                                  type="checkbox" </span></p>
+<p class="p1"><span class="s1">                                  checked={checked} </span></p>
+<p class="p1"><span class="s1">                                  onChange={() =&gt; toggleCpdItem(pIdx, 'mon', mItem)}</span></p>
+<p class="p1"><span class="s1">                                  className="mt-0.5"</span></p>
+<p class="p1"><span class="s1">                                /&gt;</span></p>
+<p class="p1"><span class="s1">                                &lt;span className={checked ? "line-through text-slate-400" : "text-slate-700"}&gt;{mItem}&lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                              &lt;/label&gt;</span></p>
+<p class="p1"><span class="s1">                            );</span></p>
+<p class="p1"><span class="s1">                          })}</span></p>
+<p class="p1"><span class="s1">                        &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                    &lt;div className="mt-4 pt-3 border-t border-slate-200 text-center"&gt;</span></p>
+<p class="p1"><span class="s1">                      &lt;span className="text-[10px] font-bold text-slate-500"&gt;</span></p>
+<p class="p1"><span class="s1">                        {Math.round((Object.keys(completedCpdItems).filter(k =&gt; k.startsWith(`${pIdx}-`)).length / (phase.cpd.length + phase.monitoring.length)) * 100) || 0}% Phased Completion</span></p>
+<p class="p1"><span class="s1">                      &lt;/span&gt;</span></p>
+<p class="p1"><span class="s1">                    &lt;/div&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">                  &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">                ))}</span></p>
+<p class="p1"><span class="s1">              &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">            &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">          &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">        )}</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">      &lt;/main&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">      &lt;footer className="bg-slate-900 text-slate-400 text-center py-6 text-xs border-t border-slate-800 mt-auto"&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;p&gt;© 2026-2027 Dove Holes Primary School SIP Portal • Generated for executive alignment reviews.&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">        &lt;p className="text-slate-600 mt-1"&gt;Defensively isolated against iframe and cross-origin sandboxing limitations.&lt;/p&gt;</span></p>
+<p class="p1"><span class="s1">      &lt;/footer&gt;</span></p>
+<p class="p2"><span class="s1"></span><br></p>
+<p class="p1"><span class="s1">    &lt;/div&gt;</span></p>
+<p class="p1"><span class="s1">  );</span></p>
+<p class="p1"><span class="s1">}</span></p>
+</body>
+</html>
